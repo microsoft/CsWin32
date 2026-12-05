@@ -60,7 +60,9 @@ extends:
           displayName: 🔏 Authenticate NuGet feeds
           inputs:
             forceReinstallCredentialProvider: true
-        - script: dotnet tool restore
+        - pwsh: |
+            Copy-Item azure-pipelines/nuget.config nuget.config -Force
+            dotnet tool restore
           displayName: ⚙️ Restore CLI tools
         - powershell: tools/variables/_define.ps1
           failOnStderr: true

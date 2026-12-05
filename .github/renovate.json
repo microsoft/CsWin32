@@ -6,6 +6,11 @@
 	],
 	"packageRules": [
 		{
+			"description": "Discover public NuGet updates without requiring Azure Artifacts upstream ingestion",
+			"matchManagers": ["nuget"],
+			"registryUrls": ["https://api.nuget.org/v3/index.json"]
+		},
+		{
 			"matchPackageNames": ["MessagePack", "MessagePackAnalyzer"],
 			"enabled": false
 		},

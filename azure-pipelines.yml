@@ -3,8 +3,6 @@ trigger:
   branches:
     include:
     - main
-    - 'v*.*'
-    - 'validate/*'
   paths:
     exclude:
     - doc/
@@ -16,7 +14,7 @@ trigger:
 # PR validation has moved to GitHub Actions (.github/workflows/build.yml), which runs more
 # of the test matrix and works on forks. Disable Azure Pipelines PR validation so it no longer
 # queues a build or posts a status check on GitHub pull requests. CI on the branches above and
-# release builds continue to run.
+# release builds continue to run. Internal CI only builds the default branch.
 pr: none
 
 parameters:

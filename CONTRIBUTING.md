@@ -54,6 +54,8 @@ SDK resolver does not honor `RestoreConfigFile`, initialization first restores t
 packages listed in `global.json` from the selected feed into the package cache.
 Run initialization before building or opening the solution with that override, and
 launch Visual Studio from the same environment. No tracked configuration is rewritten.
+Test-time reference-assembly downloads also honor `RestoreConfigFile`, including the
+uppercase environment variable supplied by Azure Pipelines on Linux.
 
 Internal Azure Pipelines set `RestoreConfigFile` and authenticate before initialization.
 They also set `EnableMicroBuild=true` for internal signing/build tooling, which is

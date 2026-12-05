@@ -13,6 +13,7 @@ permissions:
 
 env:
   NBGV_GitEngine: Disabled
+  EnableMicroBuild: false
 
 jobs:
   build:

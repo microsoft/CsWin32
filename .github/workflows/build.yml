@@ -21,6 +21,7 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   NBGV_GitEngine: Disabled
   BuildConfiguration: Release
+  EnableMicroBuild: false
 
 jobs:
   build:

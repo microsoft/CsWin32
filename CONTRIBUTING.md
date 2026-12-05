@@ -45,11 +45,14 @@ save new upstream package versions first. Replacing the root configuration also 
 tool restore, MSBuild SDK resolution, and implicit restores during build and test;
 changing only the initial `dotnet restore` source would not cover those later operations.
 Integration tests copied outside the repository already use their own nuget.org configuration.
+These workflows also set `EnableMicroBuild=false` to exclude internal MicroBuild tooling.
+Managed development and internal CI retain MicroBuild by default.
 
 External contributors with direct nuget.org access can use the same configuration locally:
 
 ```pwsh
 Copy-Item .github/nuget.config nuget.config -Force
+$env:EnableMicroBuild = 'false'
 ./init.ps1 -NoNuGetCredProvider
 ```
 

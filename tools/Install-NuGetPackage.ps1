@@ -37,7 +37,7 @@ Param(
     [Parameter()]
     [string]$PackagesDir="$PSScriptRoot\..\packages",
     [Parameter()]
-    [string]$ConfigFile=$(if ($env:RestoreConfigFile) { $env:RestoreConfigFile } else { "$PSScriptRoot\..\nuget.config" }),
+    [string]$ConfigFile=$(if ($env:RestoreConfigFile) { $env:RestoreConfigFile } elseif ($env:RESTORECONFIGFILE) { $env:RESTORECONFIGFILE } else { "$PSScriptRoot\..\nuget.config" }),
     [Parameter()]
     [ValidateSet('Quiet','Normal','Detailed')]
     [string]$Verbosity='normal'

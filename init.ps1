@@ -84,7 +84,7 @@ Param (
     [Parameter()]
     [switch]$Interactive,
     [Parameter()]
-    [string]$NuGetConfigFile = $env:RestoreConfigFile,
+    [string]$NuGetConfigFile = $(if ($env:RestoreConfigFile) { $env:RestoreConfigFile } else { $env:RESTORECONFIGFILE }),
     [Parameter()]
     [ValidateRange(1, 10)]
     [int]$RestoreRetryCount = 1,

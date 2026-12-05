@@ -167,13 +167,21 @@ Test-ToolRestoreArguments -NuGetConfigFile (Join-Path $PSScriptRoot '..\azure-pi
     Checks explicit configuration propagation to SDK bootstrap, package restore, and tool restore.
 #>
 function Test-ConfiguredRestore {
+    Param([switch]$UppercaseEnvironment)
+
     $state = [pscustomobject]@{ Calls = @(); SdkProject = $null }
     $originalDotnet = Get-Item Function:global:dotnet -ErrorAction SilentlyContinue
     $originalConfigFile = $env:RestoreConfigFile
+    $originalUppercaseConfigFile = $env:RESTORECONFIGFILE
     $rootConfigPath = Join-Path $PSScriptRoot '..\nuget.config'
     $rootConfigHash = (Get-FileHash $rootConfigPath).Hash
     try {
         $env:RestoreConfigFile = (Resolve-Path (Join-Path $PSScriptRoot '..\azure-pipelines\nuget.config')).Path
+        if ($UppercaseEnvironment) {
+            $configFile = $env:RestoreConfigFile
+            $env:RestoreConfigFile = $null
+            $env:RESTORECONFIGFILE = $configFile
+        }
         Set-Item Function:global:dotnet -Value {
             $state.Calls += ,@($args)
             if ($state.Calls.Count -eq 1) {
@@ -204,6 +212,7 @@ function Test-ConfiguredRestore {
     }
     finally {
         $env:RestoreConfigFile = $originalConfigFile
+        $env:RESTORECONFIGFILE = $originalUppercaseConfigFile
         if ($null -eq $originalDotnet) {
             Remove-Item Function:global:dotnet
         } else {
@@ -214,5 +223,6 @@ function Test-ConfiguredRestore {
 }
 
 Test-ConfiguredRestore
+Test-ConfiguredRestore -UppercaseEnvironment
 Write-Host 'All restore retry regression checks passed.'
 exit 0

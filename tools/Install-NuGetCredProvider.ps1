@@ -10,17 +10,13 @@
     Forces install of the CredProvider plugin even if one already exists. This is useful to upgrade an older version.
 .PARAMETER AccessToken
     An optional access token for authenticating to Azure Artifacts authenticated feeds.
-.PARAMETER ConfigFile
-    The NuGet configuration whose feeds need authentication.
 #>
 [CmdletBinding()]
 Param (
     [Parameter()]
     [switch]$Force,
     [Parameter()]
-    [string]$AccessToken,
-    [Parameter()]
-    [string]$ConfigFile = "$PSScriptRoot\..\nuget.config"
+    [string]$AccessToken
 )
 
 $envVars = @{}
@@ -53,7 +49,7 @@ if ($AccessToken) {
     $endpoints = @()
 
     $endpointURIs = @()
-    Get-Item -LiteralPath $ConfigFile |% {
+    Get-ChildItem "$PSScriptRoot\..\nuget.config" -Recurse |% {
         $nugetConfig = [xml](Get-Content -LiteralPath $_)
 
         $nugetConfig.configuration.packageSources.add |? { ($_.value -match '^https://pkgs\.dev\.azure\.com/') -or ($_.value -match '^https://[\w\-]+\.pkgs\.visualstudio\.com/') } |% {

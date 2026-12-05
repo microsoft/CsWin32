@@ -5,44 +5,6 @@ using VerifyCS = CSharpSourceGeneratorVerifier;
 
 public class SourceGeneratorTests(ITestOutputHelper logger)
 {
-    /// <summary>
-    /// Verifies runtime reference downloads honor an explicit configuration instead of the root default.
-    /// </summary>
-    [Fact]
-    public void ReferenceRestoreUsesExplicitConfiguration()
-    {
-        string configPath = Path.GetTempFileName();
-        try
-        {
-            Assert.Equal(configPath, MyReferenceAssemblies.FindNuGetConfigPath(configPath, AppContext.BaseDirectory));
-        }
-        finally
-        {
-            File.Delete(configPath);
-        }
-    }
-
-    /// <summary>
-    /// Verifies a broken internal override does not silently fall back to public feeds.
-    /// </summary>
-    [Fact]
-    public void ReferenceRestoreRejectsMissingConfiguration()
-    {
-        string configPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString(), "nuget.config");
-        Assert.Throws<FileNotFoundException>(() => MyReferenceAssemblies.FindNuGetConfigPath(configPath, AppContext.BaseDirectory));
-    }
-
-    /// <summary>
-    /// Verifies community tests find the checkout configuration without an override.
-    /// </summary>
-    [Fact]
-    public void ReferenceRestoreUsesCommunityDefault()
-    {
-        string configPath = MyReferenceAssemblies.FindNuGetConfigPath(null, AppContext.BaseDirectory);
-        Assert.Equal("nuget.config", Path.GetFileName(configPath));
-        Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(configPath)!, "global.json")));
-    }
-
     [Fact]
     public async Task UnparseableNativeMethodsJson()
     {

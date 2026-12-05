@@ -5,9 +5,7 @@
 
 internal static class MyReferenceAssemblies
 {
-    internal static readonly string NuGetConfigPath = FindNuGetConfigPath(
-        Environment.GetEnvironmentVariable("RestoreConfigFile") ?? Environment.GetEnvironmentVariable("RESTORECONFIGFILE"),
-        AppContext.BaseDirectory);
+    internal static readonly string NuGetConfigPath = FindNuGetConfigPath();
 
     private static readonly ImmutableArray<PackageIdentity> AdditionalModernPackages = [
         ExtraPackages.Unsafe,
@@ -27,26 +25,9 @@ internal static class MyReferenceAssemblies
         .WithNuGetConfigFilePath(NuGetConfigPath)
         .AddPackages([.. AdditionalLegacyPackagesNetFX, .. AdditionalModernPackages]);
 
-    /// <summary>
-    /// Selects the explicit restore configuration or searches upward for the community default.
-    /// </summary>
-    /// <param name="configFile">The restore configuration selected by the caller, if any.</param>
-    /// <param name="baseDirectory">The starting directory when no configuration is selected.</param>
-    /// <returns>The path to the selected configuration.</returns>
-    internal static string FindNuGetConfigPath(string? configFile, string baseDirectory)
+    private static string FindNuGetConfigPath()
     {
-        if (!string.IsNullOrEmpty(configFile))
-        {
-            string fullPath = Path.GetFullPath(configFile);
-            if (!File.Exists(fullPath))
-            {
-                throw new FileNotFoundException("The selected restore configuration does not exist.", fullPath);
-            }
-
-            return fullPath;
-        }
-
-        string? path = baseDirectory;
+        string? path = AppContext.BaseDirectory;
         while (path is not null)
         {
             string candidate = Path.Combine(path, "nuget.config");
@@ -58,7 +39,7 @@ internal static class MyReferenceAssemblies
             path = Path.GetDirectoryName(path);
         }
 
-        throw new InvalidOperationException("Could not find NuGet.config by searching up from " + baseDirectory);
+        throw new InvalidOperationException("Could not find NuGet.config by searching up from " + AppContext.BaseDirectory);
     }
 
     internal static class NetFramework

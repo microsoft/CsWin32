@@ -30,13 +30,12 @@ jobs:
     displayName: 🔻 Download nupkg
   - pwsh: |
       $configPath = "$(Pipeline.Workspace)/integration-tests/nuget.config"
-      $config = [xml](Get-Content "$(RestoreConfigFile)")
+      $config = [xml](Get-Content nuget.config)
       $localSource = $config.CreateElement('add')
       $localSource.SetAttribute('key', 'thisBuild')
       $localSource.SetAttribute('value', "$(Pipeline.Workspace)/deployables-Windows/NuGet")
       $config.configuration.packageSources.AppendChild($localSource) | Out-Null
       $config.Save($configPath)
-      Write-Host "##vso[task.setvariable variable=RestoreConfigFile]$configPath"
     displayName: 🔧 Select CFS and local package sources outside the checkout
   - pwsh: |
       $nupkg = (Get-ChildItem -Path $(Pipeline.Workspace)/deployables-Windows/NuGet -Filter *.nupkg)[0].Name

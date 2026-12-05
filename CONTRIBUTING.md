@@ -40,27 +40,21 @@ Run `./init.ps1` and the standard dotnet commands without changing configuration
 
 ### Microsoft-managed development and internal CI
 
-Where direct nuget.org access is blocked, explicitly select the CFS configuration:
+Where direct nuget.org access is blocked, replace the local root configuration with the CFS configuration:
 
 ```pwsh
-$env:RestoreConfigFile = (Resolve-Path azure-pipelines/nuget.config).Path
+Copy-Item azure-pipelines/nuget.config nuget.config -Force
 ./init.ps1 -Interactive
 ```
 
-`init.ps1 -NuGetConfigFile <path>` selects the same override and persists its absolute
-path in `RestoreConfigFile` for later implicit MSBuild restores in the current process.
-It passes the config explicitly to package and tool restore. Because the NuGet MSBuild
-SDK resolver does not honor `RestoreConfigFile`, initialization first restores the SDK
-packages listed in `global.json` from the selected feed into the package cache.
-Run initialization before building or opening the solution with that override, and
-launch Visual Studio from the same environment. No tracked configuration is rewritten.
-Test-time reference-assembly downloads also honor `RestoreConfigFile`, including the
-uppercase environment variable supplied by Azure Pipelines on Linux.
+Internal pipelines perform the same copy on their disposable build agents before
+initialization. SDK resolution, tool restore, project restore, and test-time reference
+downloads all use the root configuration without extra override logic.
+Do not commit the locally overwritten `nuget.config`; restore its checked-in contents
+to return to public defaults.
 
-Internal Azure Pipelines set `RestoreConfigFile` and authenticate before initialization.
-They also set `EnableMicroBuild=true` for internal signing/build tooling, which is
+Internal pipelines also set `EnableMicroBuild=true` for signing/build tooling, which is
 disabled by default. Developers only need that opt-in when working with MicroBuild.
-To return to public defaults, unset `RestoreConfigFile` and `EnableMicroBuild`.
 
 ## Building
 
@@ -176,8 +170,8 @@ YAML trigger filters alone do not prevent someone from manually queuing another 
 Official builds and release publishing remain in Azure Pipelines; this change does
 not move signing or publication credentials into GitHub Actions.
 GitHub build artifacts are unsigned community/test outputs, not the input to official
-releases. The published-docs workflow explicitly selects the CFS configuration through
-`RestoreConfigFile`; community workflows simply use the public repository defaults.
+releases. The published-docs workflow copies the CFS configuration before restoring;
+community workflows simply use the public repository defaults.
 
 When a public Azure DevOps project becomes private, its feeds require authentication
 ([public-project retirement guidance](https://learn.microsoft.com/azure/devops/organizations/projects/public-projects-retirement)).

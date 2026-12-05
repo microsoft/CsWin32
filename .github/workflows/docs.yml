@@ -25,13 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NBGV_GitEngine: Disabled
-      RestoreConfigFile: ${{ github.workspace }}/azure-pipelines/nuget.config
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0 # avoid shallow clone so nbgv can do its work.
     - name: ⚙ Install prerequisites
-      run: ./init.ps1 -UpgradePrerequisites
+      run: |
+        Copy-Item azure-pipelines/nuget.config nuget.config -Force
+        ./init.ps1 -UpgradePrerequisites
+      shell: pwsh
 
     - run: dotnet docfx docfx/docfx.json
       name: 📚 Generate documentation

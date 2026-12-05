@@ -1,6 +1,5 @@
 variables:
   NBGV_GitEngine: Disabled
-  RestoreConfigFile: $(Build.SourcesDirectory)/azure-pipelines/nuget.config
   EnableMicroBuild: true
   # These variables are required for MicroBuild tasks
   TeamName: VS IDE

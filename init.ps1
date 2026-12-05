@@ -47,6 +47,9 @@
     An optional access token for authenticating to Azure Artifacts authenticated feeds.
 .PARAMETER Interactive
     Runs NuGet restore in interactive mode. This can turn authentication failures into authentication challenges.
+.PARAMETER NuGetConfigFile
+    Uses an alternate NuGet configuration without changing the checkout. Defaults to the RestoreConfigFile
+    environment variable. The selection persists for subsequent MSBuild restores in this process.
 .PARAMETER RestoreRetryCount
     The maximum number of restore attempts when Azure Artifacts explicitly reports an unsaved upstream package.
 .PARAMETER RestoreRetryDelaySeconds
@@ -80,6 +83,8 @@ Param (
     [string]$AccessToken,
     [Parameter()]
     [switch]$Interactive,
+    [Parameter()]
+    [string]$NuGetConfigFile = $env:RestoreConfigFile,
     [Parameter()]
     [ValidateRange(1, 10)]
     [int]$RestoreRetryCount = 1,
@@ -124,9 +129,15 @@ function Invoke-RestoreWithRetry {
 $EnvVars = @{}
 $PrependPath = @()
 
+if ($NuGetConfigFile) {
+    $NuGetConfigFile = (Resolve-Path -LiteralPath $NuGetConfigFile -ErrorAction Stop).Path
+    $env:RestoreConfigFile = $NuGetConfigFile
+}
+
 if (!$NoPrerequisites) {
-    if (!$NoNuGetCredProvider) {
-        & "$PSScriptRoot\tools\Install-NuGetCredProvider.ps1" -AccessToken $AccessToken -Force:$UpgradePrerequisites
+    if (!$NoNuGetCredProvider -and ($NuGetConfigFile -or $Signing -or $Localization -or $Setup -or $OptProf -or $SBOM)) {
+        $credentialConfig = if ($NuGetConfigFile) { $NuGetConfigFile } else { Join-Path $PSScriptRoot 'nuget.config' }
+        & "$PSScriptRoot\tools\Install-NuGetCredProvider.ps1" -AccessToken $AccessToken -Force:$UpgradePrerequisites -ConfigFile $credentialConfig
     }
 
     & "$PSScriptRoot\tools\Install-DotNetSdk.ps1" -InstallLocality $InstallLocality
@@ -152,6 +163,35 @@ try {
     $RestoreArguments = @()
     if ($Interactive) {
         $RestoreArguments += '--interactive'
+    }
+    if ($NuGetConfigFile) {
+        $RestoreArguments += '--configfile', $NuGetConfigFile
+    }
+
+    # The NuGet SDK resolver ignores RestoreConfigFile. Populate its package cache using the selected feed
+    # before evaluating projects with NuGet-based SDKs, so it never needs to query the public default.
+    if ($NuGetConfigFile -and !$NoRestore -and $PSCmdlet.ShouldProcess("MSBuild SDK packages", "Restore")) {
+        $globalJson = Get-Content (Join-Path $PSScriptRoot 'global.json') -Raw | ConvertFrom-Json
+        $sdkRestoreDirectory = Join-Path ([IO.Path]::GetTempPath()) ("CsWin32-SdkRestore-" + [Guid]::NewGuid())
+        New-Item -ItemType Directory -Path $sdkRestoreDirectory | Out-Null
+        try {
+            $sdkProject = Join-Path $sdkRestoreDirectory 'SdkRestore.csproj'
+            $project = [xml]"<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net$(([version]$globalJson.sdk.version).Major).0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup /></Project>"
+            foreach ($sdk in $globalJson.'msbuild-sdks'.PSObject.Properties) {
+                $reference = $project.CreateElement('PackageReference')
+                $reference.SetAttribute('Include', $sdk.Name)
+                $reference.SetAttribute('Version', $sdk.Value)
+                $project.SelectSingleNode('/Project/ItemGroup').AppendChild($reference) | Out-Null
+            }
+            $project.Save($sdkProject)
+            Invoke-RestoreWithRetry -Restore {
+                $PSNativeCommandUseErrorActionPreference = $false
+                dotnet restore $sdkProject @RestoreArguments
+            } -FailureMessage "Failure while restoring MSBuild SDK packages."
+        }
+        finally {
+            Remove-Item -LiteralPath $sdkRestoreDirectory -Recurse -Force
+        }
     }
 
     if (!$NoRestore -and $PSCmdlet.ShouldProcess("NuGet packages", "Restore")) {
@@ -216,8 +256,9 @@ try {
     & "$PSScriptRoot/tools/Set-EnvVars.ps1" -Variables $EnvVars -PrependPath $PrependPath | Out-Null
 }
 catch {
+    $exitCode = if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }
     Write-Error $error[0]
-    exit $lastexitcode
+    exit $exitCode
 }
 finally {
     Pop-Location

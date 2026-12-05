@@ -99,12 +99,15 @@ Test-RestoreRetry -Name 'Failure without output fails immediately' -Failures 3 -
 function Test-ToolRestoreArguments {
     Param(
         [int]$RestoreRetryCount = 1,
-        [switch]$Interactive
+        [switch]$Interactive,
+        [string]$NuGetConfigFile
     )
 
     $state = [pscustomobject]@{ Arguments = @(); Calls = 0 }
     $originalDotnet = Get-Item Function:global:dotnet -ErrorAction SilentlyContinue
+    $originalConfigFile = $env:RestoreConfigFile
     try {
+        $env:RestoreConfigFile = $null
         Set-Item Function:global:dotnet -Value {
             $state.Arguments = @($args)
             $state.Calls++
@@ -113,6 +116,9 @@ function Test-ToolRestoreArguments {
         $initArguments = @{ NoPrerequisites = $true; NoRestore = $true; Interactive = $Interactive }
         if ($PSBoundParameters.ContainsKey('RestoreRetryCount')) {
             $initArguments.RestoreRetryCount = $RestoreRetryCount
+        }
+        if ($NuGetConfigFile) {
+            $initArguments.NuGetConfigFile = $NuGetConfigFile
         }
         & $initPath @initArguments
 
@@ -124,6 +130,13 @@ function Test-ToolRestoreArguments {
         if ($Interactive) {
             $expectedArguments += '--interactive'
         }
+        if ($NuGetConfigFile) {
+            $resolvedConfig = (Resolve-Path -LiteralPath $NuGetConfigFile).Path
+            $expectedArguments += '--configfile', $resolvedConfig
+            if ($env:RestoreConfigFile -ne $resolvedConfig) {
+                throw 'The explicit config must persist for subsequent implicit MSBuild restores.'
+            }
+        }
         if ($RestoreRetryCount -gt 1) {
             $expectedArguments += '--verbosity', 'detailed'
         }
@@ -132,6 +145,7 @@ function Test-ToolRestoreArguments {
         }
     }
     finally {
+        $env:RestoreConfigFile = $originalConfigFile
         if ($null -eq $originalDotnet) {
             Remove-Item Function:global:dotnet
         } else {
@@ -146,5 +160,59 @@ Test-ToolRestoreArguments
 Test-ToolRestoreArguments -RestoreRetryCount 1
 Test-ToolRestoreArguments -RestoreRetryCount 3
 Test-ToolRestoreArguments -RestoreRetryCount 3 -Interactive
+Test-ToolRestoreArguments -NuGetConfigFile (Join-Path $PSScriptRoot '..\azure-pipelines\nuget.config')
+
+<#
+.SYNOPSIS
+    Checks explicit configuration propagation to SDK bootstrap, package restore, and tool restore.
+#>
+function Test-ConfiguredRestore {
+    $state = [pscustomobject]@{ Calls = @(); SdkProject = $null }
+    $originalDotnet = Get-Item Function:global:dotnet -ErrorAction SilentlyContinue
+    $originalConfigFile = $env:RestoreConfigFile
+    $rootConfigPath = Join-Path $PSScriptRoot '..\nuget.config'
+    $rootConfigHash = (Get-FileHash $rootConfigPath).Hash
+    try {
+        $env:RestoreConfigFile = (Resolve-Path (Join-Path $PSScriptRoot '..\azure-pipelines\nuget.config')).Path
+        Set-Item Function:global:dotnet -Value {
+            $state.Calls += ,@($args)
+            if ($state.Calls.Count -eq 1) {
+                $state.SdkProject = [xml](Get-Content -LiteralPath $args[1])
+            }
+            $global:LASTEXITCODE = 0
+        }.GetNewClosure()
+        & $initPath -NoPrerequisites
+        if ($state.Calls.Count -ne 3) {
+            throw 'Expected SDK bootstrap, package restore, and tool restore.'
+        }
+        foreach ($call in $state.Calls) {
+            $configIndex = [Array]::IndexOf($call, '--configfile')
+            if ($configIndex -lt 0 -or $call[$configIndex + 1] -ne $env:RestoreConfigFile) {
+                throw "Restore did not use the selected config: $($call -join ' ')"
+            }
+        }
+        $expectedSdks = (Get-Content (Join-Path $PSScriptRoot '..\global.json') -Raw | ConvertFrom-Json).'msbuild-sdks'
+        foreach ($sdk in $expectedSdks.PSObject.Properties) {
+            $reference = $state.SdkProject.Project.ItemGroup.PackageReference | Where-Object Include -EQ $sdk.Name
+            if ($reference.Version -ne $sdk.Value) {
+                throw "SDK bootstrap did not include $($sdk.Name) at $($sdk.Value)."
+            }
+        }
+        if ((Get-FileHash $rootConfigPath).Hash -ne $rootConfigHash -or (Test-Path $state.Calls[0][1])) {
+            throw 'Configured restore must not rewrite the root config or leave its temporary project.'
+        }
+    }
+    finally {
+        $env:RestoreConfigFile = $originalConfigFile
+        if ($null -eq $originalDotnet) {
+            Remove-Item Function:global:dotnet
+        } else {
+            Set-Item Function:global:dotnet -Value $originalDotnet.ScriptBlock
+        }
+    }
+    Write-Host 'PASS: Explicit configuration covers SDK, package, and tool restores without checkout mutation'
+}
+
+Test-ConfiguredRestore
 Write-Host 'All restore retry regression checks passed.'
 exit 0

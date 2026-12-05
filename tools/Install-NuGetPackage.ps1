@@ -16,7 +16,7 @@
 .PARAMETER PackagesDir
     The directory to install the package to. By default, it uses the Packages folder at the root of the repo.
 .PARAMETER ConfigFile
-    The nuget.config file to use. By default, it uses :/nuget.config.
+    The nuget.config file to use. Defaults to RestoreConfigFile when set, or the repository configuration.
 .OUTPUTS
     System.String. The path to the installed package.
 #>
@@ -37,7 +37,7 @@ Param(
     [Parameter()]
     [string]$PackagesDir="$PSScriptRoot\..\packages",
     [Parameter()]
-    [string]$ConfigFile="$PSScriptRoot\..\nuget.config",
+    [string]$ConfigFile=$(if ($env:RestoreConfigFile) { $env:RestoreConfigFile } else { "$PSScriptRoot\..\nuget.config" }),
     [Parameter()]
     [ValidateSet('Quiet','Normal','Detailed')]
     [string]$Verbosity='normal'

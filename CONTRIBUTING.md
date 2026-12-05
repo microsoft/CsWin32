@@ -33,31 +33,32 @@ The easiest way to restore packages may be to run `init.ps1` which automatically
 to the feeds that packages for this repo come from, if any.
 `dotnet restore` or `nuget restore` also work but may require extra steps to authenticate to any applicable feeds.
 
-The root `nuget.config` uses the Azure Artifacts `msft_consumption` feed for managed
-developer environments and internal Azure Pipelines, where direct nuget.org access
-may be blocked. Keep that configuration for these environments.
+The root `nuget.config` restores anonymously from nuget.org. A clean checkout and
+GitHub community CI use the same public defaults: no feed credentials, no internal
+MicroBuild packages, and no Azure Pipelines run to save new dependency versions first.
+Run `./init.ps1` and the standard dotnet commands without changing configuration files.
 
-Community CI workflows (build/test, doc validation, and Copilot setup) on GitHub-hosted
-runners instead copy `.github/nuget.config` over the root configuration before running
-`init.ps1`. That configuration restores directly from nuget.org, anonymously,
-so public PRs (including Renovate PRs and forks) do not need an internal pipeline to
-save new upstream package versions first. Replacing the root configuration also covers
-tool restore, MSBuild SDK resolution, and implicit restores during build and test;
-changing only the initial `dotnet restore` source would not cover those later operations.
-Integration tests copied outside the repository already use their own nuget.org configuration.
-These workflows also set `EnableMicroBuild=false` to exclude internal MicroBuild tooling.
-Managed development and internal CI retain MicroBuild by default.
+### Microsoft-managed development and internal CI
 
-External contributors with direct nuget.org access can use the same configuration locally:
+Where direct nuget.org access is blocked, explicitly select the CFS configuration:
 
 ```pwsh
-Copy-Item .github/nuget.config nuget.config -Force
-$env:EnableMicroBuild = 'false'
-./init.ps1 -NoNuGetCredProvider
+$env:RestoreConfigFile = (Resolve-Path azure-pipelines/nuget.config).Path
+./init.ps1 -Interactive
 ```
 
-Do not commit the overwritten root configuration. Restore its original contents before
-committing or switching back to a managed environment.
+`init.ps1 -NuGetConfigFile <path>` selects the same override and persists its absolute
+path in `RestoreConfigFile` for later implicit MSBuild restores in the current process.
+It passes the config explicitly to package and tool restore. Because the NuGet MSBuild
+SDK resolver does not honor `RestoreConfigFile`, initialization first restores the SDK
+packages listed in `global.json` from the selected feed into the package cache.
+Run initialization before building or opening the solution with that override, and
+launch Visual Studio from the same environment. No tracked configuration is rewritten.
+
+Internal Azure Pipelines set `RestoreConfigFile` and authenticate before initialization.
+They also set `EnableMicroBuild=true` for internal signing/build tooling, which is
+disabled by default. Developers only need that opt-in when working with MicroBuild.
+To return to public defaults, unset `RestoreConfigFile` and `EnableMicroBuild`.
 
 ## Building
 
@@ -173,8 +174,8 @@ YAML trigger filters alone do not prevent someone from manually queuing another 
 Official builds and release publishing remain in Azure Pipelines; this change does
 not move signing or publication credentials into GitHub Actions.
 GitHub build artifacts are unsigned community/test outputs, not the input to official
-releases. The published-docs workflow retains the consumption-feed configuration;
-the public configuration is for community CI, not production publishing.
+releases. The published-docs workflow explicitly selects the CFS configuration through
+`RestoreConfigFile`; community workflows simply use the public repository defaults.
 
 When a public Azure DevOps project becomes private, its feeds require authentication
 ([public-project retirement guidance](https://learn.microsoft.com/azure/devops/organizations/projects/public-projects-retirement)).

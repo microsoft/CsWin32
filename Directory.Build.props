@@ -17,8 +17,8 @@
     <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <!-- Community CI opts out of the internal signing/build tooling. -->
-    <EnableMicroBuild Condition="'$(EnableMicroBuild)' == ''">true</EnableMicroBuild>
+    <!-- Internal builds explicitly opt into signing/build tooling. -->
+    <EnableMicroBuild Condition="'$(EnableMicroBuild)' == ''">false</EnableMicroBuild>
 
     <!-- https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview -->
     <EnablePackageValidation>true</EnablePackageValidation>

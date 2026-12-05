@@ -15,7 +15,6 @@ on:
 
 env:
   NBGV_GitEngine: Disabled
-  EnableMicroBuild: false
 
 jobs:
   # The job MUST be called `copilot-setup-steps` or it will not be picked up by Copilot.
@@ -35,7 +34,6 @@ jobs:
         fetch-depth: 0 # avoid shallow clone so nbgv can do its work.
     - name: ⚙ Install prerequisites
       run: |
-        Copy-Item .github/nuget.config nuget.config -Force
         ./init.ps1 -UpgradePrerequisites -NoNuGetCredProvider
         dotnet --info
 

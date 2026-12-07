@@ -23,15 +23,13 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    env:
-      NBGV_GitEngine: Disabled
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0 # avoid shallow clone so nbgv can do its work.
     - name: ⚙ Install prerequisites
       run: |
-        Copy-Item azure-pipelines/nuget.config nuget.config -Force
+        Copy-Item azure-pipelines/nuget.azure-public.config nuget.config -Force
         ./init.ps1 -UpgradePrerequisites
       shell: pwsh
 

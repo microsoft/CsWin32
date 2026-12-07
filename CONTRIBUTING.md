@@ -40,16 +40,20 @@ Run `./init.ps1` and the standard dotnet commands without changing configuration
 
 ### Microsoft-managed development and internal CI
 
-Where direct nuget.org access is blocked, replace the local root configuration with the CFS configuration:
+Where direct nuget.org access is blocked, replace the local root configuration with the
+DevDiv CFS configuration and authenticate with an account that can access the VS-Platform feed:
 
 ```pwsh
 Copy-Item azure-pipelines/nuget.config nuget.config -Force
 ./init.ps1 -Interactive
 ```
 
-Internal pipelines perform the same copy on their disposable build agents before
-initialization. SDK resolution, tool restore, project restore, and test-time reference
-downloads all use the root configuration without extra override logic.
+The shared initialization template selects VS-Platform for DevDiv pipelines and
+`azure-pipelines/nuget.azure-public.config` for legacy Azure-public pipelines.
+Each authenticates using its own build identity before restoring. Documentation
+publishing retains the Azure-public configuration.
+SDK resolution, tool restore, project restore, and test-time reference downloads all
+use the overwritten root configuration without extra override logic.
 Do not commit the locally overwritten `nuget.config`; restore its checked-in contents
 to return to public defaults.
 
@@ -74,10 +78,11 @@ To consume a newer [win32metadata](https://github.com/microsoft/win32metadata) r
 GitHub Actions restores these packages directly from nuget.org. Push the version update
 and let the public PR checks build and test it; no Azure Pipelines run is needed before merging.
 
-Managed developer environments and internal CI still restore from the `msft_consumption`
-feed (`azure-public/vside`), which pulls packages from nuget.org via an upstream source.
-A new version is **not** available anonymously until a feed **Collaborator/Contributor**
-has pulled it through. Reader-only restores can fail with `NU1102` until then.
+Managed developer environments and DevDiv CI restore from the VS-Platform feed in
+`devdiv/DevDiv`. Legacy Azure-public pipelines use `msft_consumption` in `azure-public/vside`.
+Both feeds pull packages from nuget.org via upstream sources. New versions must be saved
+by an authenticated feed **Collaborator/Contributor** before Reader-only restores can
+consume them.
 
 After merging, trusted `main` CI authenticates to the feed and saves new upstream
 versions. Internal builds must not be queued against PR or Renovate branches just to
@@ -88,12 +93,7 @@ Azure Artifacts can take [3-6 hours to discover a newly published nuget.org pack
 If trusted CI fails with `NU1102` despite the package being on nuget.org, wait for upstream
 discovery before retrying the `main` build. This delay does not affect public PR validation.
 
-To confirm that a version has been saved to the feed:
-
-```pwsh
-$idx = Invoke-RestMethod "https://pkgs.dev.azure.com/azure-public/vside/_packaging/msft_consumption/nuget/v3/flat2/microsoft.windows.sdk.win32metadata/index.json"
-$idx.versions | Where-Object { $_ -like '<new-version>*' }
-```
+Confirm saved versions in the selected feed's Azure Artifacts package listing.
 
 Build and run the tests (`dotnet test --filter "TestCategory!=RequiresHardware"`) and
 fix any regressions before opening the PR, using the configuration appropriate for your environment.
@@ -167,6 +167,9 @@ disable PR validation in the pipeline UI as well as in YAML. Restrict access to 
 service connections, agent pools, and manual runs to trusted maintainers, and use
 protected-resource branch-control checks for `refs/heads/main` where supported.
 YAML trigger filters alone do not prevent someone from manually queuing another branch.
+The DevDiv build identity needs VS-Platform feed access and permission to save upstream
+packages. NuGet authentication uses the job token; restore no longer needs the
+cross-organization `vside package pull` service connection.
 Official builds and release publishing remain in Azure Pipelines; this change does
 not move signing or publication credentials into GitHub Actions.
 GitHub build artifacts are unsigned community/test outputs, not the input to official

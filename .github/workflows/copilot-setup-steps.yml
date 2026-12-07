@@ -13,9 +13,6 @@ on:
     paths:
     - .github/workflows/copilot-setup-steps.yml
 
-env:
-  NBGV_GitEngine: Disabled
-
 jobs:
   # The job MUST be called `copilot-setup-steps` or it will not be picked up by Copilot.
   copilot-setup-steps:

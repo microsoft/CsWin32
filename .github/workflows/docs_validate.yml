@@ -11,9 +11,6 @@ on:
 permissions:
   contents: read
 
-env:
-  NBGV_GitEngine: Disabled
-
 jobs:
   build:
     name: 📚 Doc validation

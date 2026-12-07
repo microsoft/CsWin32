@@ -1,5 +1,4 @@
 variables:
-  NBGV_GitEngine: Disabled
   EnableMicroBuild: true
   # These variables are required for MicroBuild tasks
   TeamName: VS IDE

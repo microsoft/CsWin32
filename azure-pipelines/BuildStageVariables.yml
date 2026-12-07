@@ -1,5 +1,4 @@
 variables:
-  NBGV_GitEngine: Disabled
   EnableMicroBuild: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   BuildConfiguration: Release

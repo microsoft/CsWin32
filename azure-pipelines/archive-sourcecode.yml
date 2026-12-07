@@ -54,19 +54,9 @@ extends:
         - checkout: self
           clean: true
           fetchDepth: 0
-        - powershell: tools/Install-DotNetSdk.ps1
-          displayName: ⚙ Install .NET SDK
-        - task: NuGetAuthenticate@1
-          displayName: 🔏 Authenticate NuGet feeds
-          inputs:
-            forceReinstallCredentialProvider: true
-        - pwsh: |
-            Copy-Item azure-pipelines/nuget.config nuget.config -Force
-            dotnet tool restore
-          displayName: ⚙️ Restore CLI tools
-        - powershell: tools/variables/_define.ps1
-          failOnStderr: true
-          displayName: ⚙ Set pipeline variables based on source
+        - template: install-dependencies.yml
+          parameters:
+            initArgs: -NoRestore
         - task: AzureCLI@2
           displayName: 🔏 Authenticate with WIF service connection
           inputs:

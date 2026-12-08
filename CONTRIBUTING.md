@@ -29,38 +29,17 @@ See [.NET Core Versioning](https://learn.microsoft.com/dotnet/core/versions/) fo
 
 ## Package restore
 
-The easiest way to restore packages may be to run `init.ps1` which automatically authenticates
-to the feeds that packages for this repo come from, if any.
-`dotnet restore` or `nuget restore` also work but may require extra steps to authenticate to any applicable feeds.
+Run `./init.ps1` to install dependencies and restore packages from nuget.org.
+No feed credentials are required.
 
-The root `nuget.config` restores anonymously from nuget.org. A clean checkout and
-GitHub community CI use the same public defaults: no feed credentials, no internal
-MicroBuild packages, and no Azure Pipelines run to save new dependency versions first.
-Run `./init.ps1` and the standard dotnet commands without changing configuration files.
-
-### Microsoft-managed development and internal CI
-
-Where direct nuget.org access is blocked, replace the local root configuration with the
-DevDiv CFS configuration and authenticate with an account that can access the VS-Platform feed:
+If your Microsoft-managed environment blocks nuget.org, use the internal feed instead:
 
 ```pwsh
 Copy-Item azure-pipelines/nuget.config nuget.config -Force
 ./init.ps1 -Interactive
 ```
 
-The shared Azure Pipelines initialization template copies the VS-Platform
-configuration to the root and authenticates using the build identity before restoring.
-All GitHub workflows, including documentation publishing, use the public root configuration.
-SDK resolution, tool restore, project restore, and test-time reference downloads all
-use the overwritten root configuration without extra override logic.
-Internal CI also passes the job token to tests through NuGet's
-`NuGetPackageSourceCredentials_VS-Platform` environment variable because their
-in-process package downloads do not invoke the CLI credential provider.
-Do not commit the locally overwritten `nuget.config`; restore its checked-in contents
-to return to public defaults.
-
-Internal pipelines also set `EnableMicroBuild=true` for signing/build tooling, which is
-disabled by default. Developers only need that opt-in when working with MicroBuild.
+Do not commit this local change to `nuget.config`.
 
 ## Building
 
@@ -77,27 +56,8 @@ When we identify a gem that we should support but do not yet support, file [an i
 
 To consume a newer [win32metadata](https://github.com/microsoft/win32metadata) release, update the `MetadataVersion` (and, when a new WDK metadata package ships, `WDKMetadataVersion`) property in `Directory.Packages.props`.
 
-GitHub Actions restores these packages directly from nuget.org. Push the version update
-and let the public PR checks build and test it; no Azure Pipelines run is needed before merging.
-
-Managed developer environments and DevDiv CI restore from the VS-Platform feed in
-`devdiv/DevDiv`, which pulls packages from nuget.org via upstream sources. New versions must be saved
-by an authenticated feed **Collaborator/Contributor** before Reader-only restores can
-consume them.
-
-After merging, trusted `main` CI authenticates to the feed and saves new upstream
-versions. Internal builds must not be queued against PR or Renovate branches just to
-populate the feed. If a managed developer needs a version before it is saved, a feed
-Collaborator can pull it through without executing the PR's build code.
-
-Azure Artifacts can take [3-6 hours to discover a newly published nuget.org package](https://learn.microsoft.com/azure/devops/artifacts/concepts/upstream-sources#upstream-sources-health-status).
-If trusted CI fails with `NU1102` despite the package being on nuget.org, wait for upstream
-discovery before retrying the `main` build. This delay does not affect public PR validation.
-
-Confirm saved versions in the selected feed's Azure Artifacts package listing.
-
 Build and run the tests (`dotnet test --filter "TestCategory!=RequiresHardware"`) and
-fix any regressions before opening the PR, using the configuration appropriate for your environment.
+fix any regressions before opening the PR.
 
 [pwsh]: https://learn.microsoft.com/powershell/scripting/install/installing-powershell
 
@@ -141,41 +101,7 @@ Configuration is in the `.github/renovate.json` file.
 
 When changing the renovate.json file, follow [these validation steps](https://docs.renovatebot.com/config-validation/).
 
-Renovate PRs use the same anonymous GitHub Actions validation as other PRs, without
-Azure Artifacts cache-miss retries or privileged Azure Pipelines runs.
-Renovate also looks up NuGet updates on nuget.org rather than waiting for versions to
-appear in VS-Platform.
-
-For callers that still use Azure Artifacts, `init.ps1 -RestoreRetryCount 10` retries
-package and tool restores up to 10 times, with 60 seconds between attempts, only when
-the feed reports `No local versions of package`. Other errors fail immediately.
-This optional retry window does not grant upstream-saving permissions or replace the
-upstream discovery wait described above.
-
-Run `./test/Restore.Tests.ps1` with PowerShell to exercise the retry behavior without restoring packages or installing test dependencies. These regression checks also run in the Windows and Linux build jobs.
-
 If Renovate is not creating pull requests when you expect it to, check that the [Renovate GitHub App](https://github.com/apps/renovate) is configured for your account or repo.
-
-## CI administration
-
-Require the GitHub Actions `✅ Validate` check for PRs, not an internal Azure Pipelines
-check. Keep the workflows on GitHub-hosted runners with no internal feed credentials.
-Normal `pull_request` events run the validation, including for draft PRs; do not use
-`pull_request_target` to execute PR code with privileged credentials.
-
-For internal Azure Pipelines, keep CI trigger overrides restricted to `main` and
-disable PR validation in the pipeline UI as well as in YAML. Restrict access to internal
-service connections, agent pools, and manual runs to trusted maintainers, and use
-protected-resource branch-control checks for `refs/heads/main` where supported.
-YAML trigger filters alone do not prevent someone from manually queuing another branch.
-The DevDiv build identity needs VS-Platform feed access and permission to save upstream
-packages. NuGet authentication uses the job token; restore no longer needs the
-cross-organization `vside package pull` service connection.
-Official builds and release publishing remain in Azure Pipelines; this change does
-not move signing or publication credentials into GitHub Actions.
-GitHub build artifacts are unsigned community/test outputs, not the input to official
-releases. Documentation publishing and PR validation both use the public repository
-defaults; neither depends on an Azure-public feed or its authentication requirements.
 
 ## Merging latest from Library.Template
 

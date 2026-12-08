@@ -4,7 +4,6 @@
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using Microsoft.Windows.CsWin32.BuildTasks;
-using Moq;
 using Xunit;
 
 #pragma warning disable SA1116
@@ -18,9 +17,6 @@ public class BuildTaskTests
     [Fact]
     public void TestBuildTasks()
     {
-        Mock<IBuildEngine> buildEngine = new();
-        buildEngine.Setup(x => x.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(e => this.Logger.WriteLine(e.Message ?? string.Empty));
-
         CsWin32CodeGeneratorTask task = new()
         {
             NativeMethodsTxt = [],
@@ -28,7 +24,7 @@ public class BuildTaskTests
             OutputPath = "OutputDir",
             GeneratorToolPath = "CsWin32Generator.dll",
         };
-        task.BuildEngine = buildEngine.Object;
+        task.BuildEngine = new TestBuildEngine(this.Logger);
 
         // This test verifies validation behavior - without required parameters, it should fail
         bool result = task.Execute();
@@ -40,7 +36,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithRequiredParameters_FormatsCorrectly()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         task.NativeMethodsTxt = ["NativeMethods.txt"];
         task.OutputPath = "Generated";
         task.MetadataPaths = ["metadata1.winmd", "metadata2.winmd"];
@@ -61,7 +57,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithOptionalParameters_FormatsCorrectly()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         task.NativeMethodsJson = "TestContent\\NativeMethods.json";
         task.DocPaths = ["doc1.xml", "doc2.xml"];
@@ -89,7 +85,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithReferences_FormatsCorrectly()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         task.References = new ITaskItem[]
         {
@@ -113,7 +109,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithDefaultPlatform_FormatsCorrectly()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
 
         // Platform defaults to "AnyCPU"
@@ -129,7 +125,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithEmptyOptionalParameters_DoesNotIncludeThem()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         task.NativeMethodsJson = null;
         task.TargetFramework = null;
@@ -145,12 +141,12 @@ public class BuildTaskTests
     }
 
     [Fact]
-    public void Execute_WithMockToolExecutor_CallsExecutorWithCorrectParameters()
+    public void Execute_WithRecordingToolExecutor_CallsExecutorWithCorrectParameters()
     {
         // Arrange
-        Mock<IToolExecutor> mockExecutor = new();
+        RecordingToolExecutor executor = new();
 
-        var task = CreateTaskWithMockBuildEngine(mockExecutor.Object);
+        var task = CreateTaskWithTestBuildEngine(executor);
         SetupRequiredParameters(task);
 
         // Act
@@ -159,22 +155,15 @@ public class BuildTaskTests
         // Assert
         Assert.True(result);
 
-        Assert.Single(mockExecutor.Invocations);
-        foreach (IInvocation invocation in mockExecutor.Invocations)
-        {
-            string toolPath = Assert.IsType<string>(invocation.Arguments[0]);
-            string rspCommands = Assert.IsType<string>(invocation.Arguments[1]);
-            string commandLine = Assert.IsType<string>(invocation.Arguments[2]);
-            this.Logger.WriteLine($"Invocation: {invocation}");
-            this.Logger.WriteLine($"toolPath: {toolPath}");
-            this.Logger.WriteLine($"commandLine: {commandLine}");
-            this.Logger.WriteLine($"rspCommands: {rspCommands}");
+        var invocation = Assert.Single(executor.Invocations);
+        this.Logger.WriteLine($"toolPath: {invocation.ToolPath}");
+        this.Logger.WriteLine($"commandLine: {invocation.CommandLine}");
+        this.Logger.WriteLine($"rspCommands: {invocation.ResponseFileCommands}");
 
-            Assert.Contains("CsWin32Generator.dll", commandLine);
-            Assert.Contains("--native-methods-txt", rspCommands);
-            Assert.Contains("--output-path", rspCommands);
-            Assert.Contains("--metadata-paths", rspCommands);
-        }
+        Assert.Contains("CsWin32Generator.dll", invocation.CommandLine);
+        Assert.Contains("--native-methods-txt", invocation.ResponseFileCommands);
+        Assert.Contains("--output-path", invocation.ResponseFileCommands);
+        Assert.Contains("--metadata-paths", invocation.ResponseFileCommands);
     }
 
     [Theory]
@@ -184,7 +173,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithVariousTargetFrameworks_FormatsCorrectly(string targetFramework, string expectedArgument)
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         task.TargetFramework = targetFramework;
 
@@ -203,7 +192,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithVariousPlatforms_FormatsCorrectly(string platform, string expectedArgument)
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         task.Platform = platform;
 
@@ -218,7 +207,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithSpacesInGeneratorToolPath_QuotesIt()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         string generatorToolPath = Path.Combine(
             "Users",
@@ -244,7 +233,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithoutSpacesInGeneratorToolPath_DoesNotQuoteIt()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
 
         // Act
@@ -260,7 +249,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithSinglePathInSemicolonDelimitedString_FormatsCorrectly()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         task.MetadataPaths = ["single-metadata.winmd"];
         task.DocPaths = ["single-doc.xml"];
@@ -279,7 +268,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_WithWhitespaceInPaths_TrimsCorrectly()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         SetupRequiredParameters(task);
         task.MetadataPaths = [" metadata1.winmd ", " metadata2.winmd "];
         task.DocPaths = [" doc1.xml ", " doc2.xml "];
@@ -302,7 +291,7 @@ public class BuildTaskTests
     public void GenerateCommandLineCommands_AllParametersTest_OutputsFullCommandLine()
     {
         // Arrange
-        var task = CreateTaskWithMockBuildEngine();
+        var task = CreateTaskWithTestBuildEngine();
         task.NativeMethodsTxt = ["Methods.txt"];
         task.NativeMethodsJson = "Methods.json";
         task.OutputPath = "Output";
@@ -328,15 +317,11 @@ public class BuildTaskTests
         Assert.Contains("--metadata-paths", commandLine);
     }
 
-    private static CsWin32CodeGeneratorTask CreateTaskWithMockBuildEngine(IToolExecutor? toolExecutor = null)
+    private static CsWin32CodeGeneratorTask CreateTaskWithTestBuildEngine(IToolExecutor? toolExecutor = null)
     {
-        var buildEngine = new Mock<IBuildEngine>();
-        buildEngine.Setup(x => x.LogErrorEvent(It.IsAny<BuildErrorEventArgs>()));
-        buildEngine.Setup(x => x.LogMessageEvent(It.IsAny<BuildMessageEventArgs>()));
-
         return new CsWin32CodeGeneratorTask(toolExecutor)
         {
-            BuildEngine = buildEngine.Object,
+            BuildEngine = new TestBuildEngine(),
             GeneratorToolPath = "CsWin32Generator.dll",
             NativeMethodsTxt = [],
             MetadataPaths = [],
@@ -349,5 +334,68 @@ public class BuildTaskTests
         task.NativeMethodsTxt = ["TestContent\\NativeMethods.txt"];
         task.OutputPath = "Generated";
         task.MetadataPaths = ["metadata.winmd"];
+    }
+
+    private sealed class TestBuildEngine : IBuildEngine
+    {
+        private readonly ITestOutputHelper? logger;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="TestBuildEngine"/> class.
+        /// </summary>
+        /// <param name="logger">Optional output for task errors.</param>
+        public TestBuildEngine(ITestOutputHelper? logger = null)
+        {
+            this.logger = logger;
+        }
+
+        /// <inheritdoc />
+        public bool ContinueOnError => false;
+
+        /// <inheritdoc />
+        public int LineNumberOfTaskNode => 0;
+
+        /// <inheritdoc />
+        public int ColumnNumberOfTaskNode => 0;
+
+        /// <inheritdoc />
+        public string ProjectFileOfTaskNode => string.Empty;
+
+        /// <inheritdoc />
+        public void LogErrorEvent(BuildErrorEventArgs e) => this.logger?.WriteLine(e.Message ?? string.Empty);
+
+        /// <inheritdoc />
+        public void LogWarningEvent(BuildWarningEventArgs e)
+        {
+        }
+
+        /// <inheritdoc />
+        public void LogMessageEvent(BuildMessageEventArgs e)
+        {
+        }
+
+        /// <inheritdoc />
+        public void LogCustomEvent(CustomBuildEventArgs e)
+        {
+        }
+
+        /// <inheritdoc />
+        public bool BuildProjectFile(string projectFileName, string[] targetNames, System.Collections.IDictionary globalProperties, System.Collections.IDictionary targetOutputs)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class RecordingToolExecutor : IToolExecutor
+    {
+        /// <summary>
+        /// Gets the recorded tool invocations.
+        /// </summary>
+        public List<(string ToolPath, string ResponseFileCommands, string CommandLine)> Invocations { get; } = new();
+
+        /// <inheritdoc />
+        public int ExecuteTool(string pathToTool, string responseFileCommands, string commandLineCommands)
+        {
+            this.Invocations.Add((pathToTool, responseFileCommands, commandLineCommands));
+            return 0;
+        }
     }
 }

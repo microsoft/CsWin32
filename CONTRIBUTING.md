@@ -48,10 +48,9 @@ Copy-Item azure-pipelines/nuget.config nuget.config -Force
 ./init.ps1 -Interactive
 ```
 
-The shared initialization template selects VS-Platform for DevDiv pipelines and
-`azure-pipelines/nuget.azure-public.config` for legacy Azure-public pipelines.
-Each authenticates using its own build identity before restoring. Documentation
-publishing retains the Azure-public configuration.
+The shared Azure Pipelines initialization template copies the VS-Platform
+configuration to the root and authenticates using the build identity before restoring.
+All GitHub workflows, including documentation publishing, use the public root configuration.
 SDK resolution, tool restore, project restore, and test-time reference downloads all
 use the overwritten root configuration without extra override logic.
 Do not commit the locally overwritten `nuget.config`; restore its checked-in contents
@@ -79,8 +78,7 @@ GitHub Actions restores these packages directly from nuget.org. Push the version
 and let the public PR checks build and test it; no Azure Pipelines run is needed before merging.
 
 Managed developer environments and DevDiv CI restore from the VS-Platform feed in
-`devdiv/DevDiv`. Legacy Azure-public pipelines use `msft_consumption` in `azure-public/vside`.
-Both feeds pull packages from nuget.org via upstream sources. New versions must be saved
+`devdiv/DevDiv`, which pulls packages from nuget.org via upstream sources. New versions must be saved
 by an authenticated feed **Collaborator/Contributor** before Reader-only restores can
 consume them.
 
@@ -143,7 +141,7 @@ When changing the renovate.json file, follow [these validation steps](https://do
 Renovate PRs use the same anonymous GitHub Actions validation as other PRs, without
 Azure Artifacts cache-miss retries or privileged Azure Pipelines runs.
 Renovate also looks up NuGet updates on nuget.org rather than waiting for versions to
-appear in the consumption feed.
+appear in VS-Platform.
 
 For callers that still use Azure Artifacts, `init.ps1 -RestoreRetryCount 10` retries
 package and tool restores up to 10 times, with 60 seconds between attempts, only when
@@ -173,14 +171,8 @@ cross-organization `vside package pull` service connection.
 Official builds and release publishing remain in Azure Pipelines; this change does
 not move signing or publication credentials into GitHub Actions.
 GitHub build artifacts are unsigned community/test outputs, not the input to official
-releases. The published-docs workflow copies the CFS configuration before restoring;
-community workflows simply use the public repository defaults.
-
-When a public Azure DevOps project becomes private, its feeds require authentication
-([public-project retirement guidance](https://learn.microsoft.com/azure/devops/organizations/projects/public-projects-retirement)).
-Public PR validation must not depend on those feeds. Internal CI and developers retain
-authenticated feed access; publishing workflows that consume the feed need their own
-appropriately scoped authentication before anonymous access is removed.
+releases. Documentation publishing and PR validation both use the public repository
+defaults; neither depends on an Azure-public feed or its authentication requirements.
 
 ## Merging latest from Library.Template
 

@@ -28,9 +28,7 @@ jobs:
       with:
         fetch-depth: 0 # avoid shallow clone so nbgv can do its work.
     - name: ⚙ Install prerequisites
-      run: |
-        Copy-Item azure-pipelines/nuget.azure-public.config nuget.config -Force
-        ./init.ps1 -UpgradePrerequisites
+      run: ./init.ps1 -UpgradePrerequisites -NoNuGetCredProvider
       shell: pwsh
 
     - run: dotnet docfx docfx/docfx.json

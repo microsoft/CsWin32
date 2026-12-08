@@ -5,12 +5,8 @@ parameters:
 
 steps:
 - powershell: |
-    if ('$(System.CollectionId)' -eq '011b8bdf-6d56-4f87-be0d-0092136884d9') {
-      Copy-Item azure-pipelines/nuget.config nuget.config -Force
-    } else {
-      Copy-Item azure-pipelines/nuget.azure-public.config nuget.config -Force
-    }
-  displayName: ⚙ Select the organization's NuGet feed
+    Copy-Item azure-pipelines/nuget.config nuget.config -Force
+  displayName: ⚙ Use the VS-Platform NuGet feed
 
 - task: NuGetAuthenticate@1
   displayName: 🔏 Authenticate NuGet feeds

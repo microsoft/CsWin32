@@ -53,6 +53,9 @@ configuration to the root and authenticates using the build identity before rest
 All GitHub workflows, including documentation publishing, use the public root configuration.
 SDK resolution, tool restore, project restore, and test-time reference downloads all
 use the overwritten root configuration without extra override logic.
+Internal CI also passes the job token to tests through NuGet's
+`NuGetPackageSourceCredentials_VS-Platform` environment variable because their
+in-process package downloads do not invoke the CLI credential provider.
 Do not commit the locally overwritten `nuget.config`; restore its checked-in contents
 to return to public defaults.
 

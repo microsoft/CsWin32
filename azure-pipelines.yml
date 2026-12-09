@@ -28,6 +28,7 @@ parameters:
   default: true
 
 variables:
+- template: /azure-pipelines/GlobalVariables.yml@self
 - template: /azure-pipelines/BuildStageVariables.yml@self
 
 jobs:

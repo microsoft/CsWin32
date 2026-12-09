@@ -6,6 +6,12 @@
 	],
 	"packageRules": [
 		{
+			"matchDatasources": ["nuget"],
+			"minimumReleaseAge": "7 days",
+			"minimumReleaseAgeBehaviour": "timestamp-required",
+			"internalChecksFilter": "strict"
+		},
+		{
 			"matchPackageNames": ["MessagePack", "MessagePackAnalyzer"],
 			"enabled": false
 		},

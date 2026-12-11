@@ -10,7 +10,6 @@ using Windows.Win32.Graphics.Imaging;
 using Windows.Win32.System.Com;
 using Windows.Win32.System.WinRT.Graphics.Imaging;
 using Windows.Win32.UI.Shell;
-using WinRT;
 
 namespace GenerationSandbox.BuiltInCom.Tests;
 
@@ -24,6 +23,38 @@ public class AutoWinRTMarshallingBuiltInComTests
 
     private static readonly Guid BHID_StorageItem = new(0x404e2109, 0x77d2, 0x4699, 0xa5, 0xa0, 0x4f, 0xdf, 0x10, 0xdb, 0x98, 0x37);
     private static readonly Guid IID_IShellItem = new(0x43826d1e, 0xe718, 0x42ee, 0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe);
+
+    /// <summary>
+    /// Verifies that an inspectable COM output retains a callable built-in COM interface.
+    /// </summary>
+    [Fact]
+    [Trait("TestCategory", "RequiresHardware")]
+    public unsafe void BindToHandler_PreservesImportedComInterface()
+    {
+        IShellItem shellItem = CreateShellItem();
+        Guid streamHandler = new(0x1cebb3ab, 0x7c10, 0x499a, 0xa4, 0x17, 0x92, 0xca, 0x16, 0xc4, 0xcb, 0x83);
+        shellItem.BindToHandler<IStream>(null, streamHandler, out IStream stream);
+
+        nint identity = Marshal.GetIUnknownForObject(stream);
+        try
+        {
+            Guid inspectableIid = new("AF86E2E0-B12D-4C6A-9C5A-D7AA65101E90");
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(identity, in inspectableIid, out nint inspectable));
+            Marshal.Release(inspectable);
+        }
+        finally
+        {
+            Marshal.Release(identity);
+        }
+
+        byte[] buffer = new byte[8];
+        stream.Read(buffer, out uint bytesRead);
+        Assert.True(bytesRead > 0);
+
+        Assert.Same(stream, ComOrWinRTObjectMarshaller.ConvertToManaged<IStream>((object)stream));
+        Assert.Null(ComOrWinRTObjectMarshaller.ConvertToManaged<IStream>((nint)0));
+        Assert.Null(ComOrWinRTObjectMarshaller.ConvertToManaged<IStream>((object)null!));
+    }
 
     [Fact]
     [Trait("TestCategory", "RequiresHardware")]
@@ -132,12 +163,12 @@ public class AutoWinRTMarshallingBuiltInComTests
 
     private static ISoftwareBitmapNativeFactory CreateSoftwareBitmapNativeFactory()
     {
-        PInvoke.CoCreateInstance<object>(
+        PInvoke.CoCreateInstance<ISoftwareBitmapNativeFactory>(
             PInvoke.CLSID_SoftwareBitmapNativeFactory,
             null,
             CLSCTX.CLSCTX_INPROC_SERVER,
-            out object softwareBitmapFactory).ThrowOnFailure();
-        return softwareBitmapFactory.As<ISoftwareBitmapNativeFactory>();
+            out ISoftwareBitmapNativeFactory softwareBitmapFactory).ThrowOnFailure();
+        return softwareBitmapFactory;
     }
 
     private static IShellItem CreateShellItem()

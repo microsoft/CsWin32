@@ -352,7 +352,7 @@ public partial class Generator
                                     MemberAccessExpression(
                                         SyntaxKind.SimpleMemberAccessExpression,
                                         this.ComOrWinRTObjectMarshallerTypeSyntax,
-                                        IdentifierName("ConvertToManaged")),
+                                        this.useSourceGenerators ? IdentifierName("ConvertToManaged") : GenericName("ConvertToManaged", [tName])),
                                     [Argument(CastExpression(ParseTypeName("nint"), nativeLocal))]))
                             : this.useSourceGenerators ?
                             InvocationExpression(
@@ -394,7 +394,7 @@ public partial class Generator
                                 MemberAccessExpression(
                                     SyntaxKind.SimpleMemberAccessExpression,
                                     this.ComOrWinRTObjectMarshallerTypeSyntax,
-                                    IdentifierName("ConvertToManaged")),
+                                    GenericName("ConvertToManaged", [tName])),
                                 [Argument(managedValue)]);
                         }
 

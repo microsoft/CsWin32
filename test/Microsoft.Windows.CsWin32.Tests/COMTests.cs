@@ -648,6 +648,33 @@ public class COMTests : GeneratorTestBase
         this.FindComOutPtrOverload("SHCreateItemFromParsingName", "PInvoke");
     }
 
+    [Theory]
+    [InlineData("IShellItem", "BindToHandler", "IShellItem", false)]
+    [InlineData("SHCreateItemFromParsingName", "SHCreateItemFromParsingName", "PInvoke", false)]
+    [InlineData("IShellItem", "BindToHandler", "IShellItem", true)]
+    [InlineData("SHCreateItemFromParsingName", "SHCreateItemFromParsingName", "PInvoke", true)]
+    public void AutoWinRTMarshalling_OnlyBuiltInComUsesTypedConversion(string api, string method, string declaringType, bool useComSourceGenerators)
+    {
+        this.GenerateMarshaledComApi(api, useComSourceGenerators: useComSourceGenerators);
+
+        MethodDeclarationSyntax overload = this.FindComOutPtrOverload(method, declaringType);
+        IEnumerable<MemberAccessExpressionSyntax> conversions = overload.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+            .Where(access => access.Name.Identifier.ValueText == "ConvertToManaged");
+        if (useComSourceGenerators && api == "SHCreateItemFromParsingName")
+        {
+            Assert.Empty(conversions);
+        }
+        else
+        {
+            Assert.Equal(!useComSourceGenerators, Assert.Single(conversions).Name is GenericNameSyntax);
+        }
+
+        var marshaller = Assert.IsType<ClassDeclarationSyntax>(Assert.Single(this.FindGeneratedType("ComOrWinRTObjectMarshaller")));
+        Assert.Equal(
+            useComSourceGenerators ? 0 : 2,
+            marshaller.Members.OfType<MethodDeclarationSyntax>().Count(m => m.Identifier.ValueText == "ConvertToManaged" && m.TypeParameterList is not null));
+    }
+
     [Fact]
     public void AutoWinRTMarshalling_GeneratedComUsesNativeOutputPointer()
     {

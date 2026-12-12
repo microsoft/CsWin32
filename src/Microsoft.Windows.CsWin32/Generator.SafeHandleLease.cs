@@ -63,11 +63,15 @@ public partial class Generator
     private string GetSafeHandleValueName(TypeHandleInfo nativeType, TypeSyntax syntax)
     {
         string name = GetNativeValueName(syntax);
-        if (nativeType is HandleTypeHandleInfo handle
-            && handle.Generator.MetadataIndex.MetadataByNamespace.Values.Count(metadata => metadata.Types.ContainsKey(name)) > 1)
+        if (nativeType is HandleTypeHandleInfo handle)
         {
-            QualifiedTypeDefinition definition = handle.Generator.GetQualifiedTypeDefinition(handle.Handle);
-            return definition.Reader.GetString(definition.Definition.Namespace).Replace('.', '_') + "_" + name;
+            // A value type from another winmd may share its name with one from yet another winmd that this winmd also creates SafeHandles for.
+            bool definedInOtherWinmd = handle.Generator.TryGetTypeDefHandle(handle.Handle, out QualifiedTypeDefinitionHandle definitionHandle) && definitionHandle.Generator != this;
+            if (definedInOtherWinmd || handle.Generator.MetadataIndex.MetadataByNamespace.Values.Count(metadata => metadata.Types.ContainsKey(name)) > 1)
+            {
+                QualifiedTypeDefinition definition = handle.Generator.GetQualifiedTypeDefinition(handle.Handle);
+                return definition.Reader.GetString(definition.Definition.Namespace).Replace('.', '_') + "_" + name;
+            }
         }
 
         return name;

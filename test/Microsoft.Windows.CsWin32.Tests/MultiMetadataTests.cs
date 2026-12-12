@@ -44,27 +44,101 @@ public class MultiMetadataTests : GeneratorTestBase
 
     /// <summary>
     /// Verifies that <c>[FreeWith]</c> and <c>[RAIIFree]</c> annotations naming a release method defined in another
-    /// loaded winmd generate the release method, and the owner type for the annotated value, from the winmd that defines it.
+    /// loaded winmd generate the release method, and a friendly overload that returns an owner for the value, from the winmd that defines it.
     /// </summary>
-    /// <param name="api">A COM interface whose out <c>PWSTR</c> is annotated, or an extern method whose out <c>void*</c> is annotated.</param>
-    /// <param name="expectedOwner">The SafeHandle type expected to own the annotated value.</param>
+    /// <param name="api">The API to generate.</param>
+    /// <param name="member">The method whose friendly overload returns the owner.</param>
+    /// <param name="expectedOwner">The SafeHandle type expected to own the value.</param>
     /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>
     [Theory]
-    [InlineData("IFreeWithResult", "CoTaskMemFreePWSTRSafeHandle", false)]
-    [InlineData("IFreeWithResult", "CoTaskMemFreePWSTRSafeHandle", true)]
-    [InlineData("AllocateBuffer", "CoTaskMemFreeSafeHandle", false)]
-    [InlineData("AllocateBuffer", "CoTaskMemFreeSafeHandle", true)]
-    public void CrossWinMD_ContextualReleaseMethod(string api, string expectedOwner, bool allowMarshaling)
+    [InlineData("IFreeWithResult", "GetName", "CoTaskMemFreePWSTRSafeHandle", false)] // [FreeWith] on a COM out PWSTR from Windows.Win32.
+    [InlineData("IFreeWithResult", "GetName", "CoTaskMemFreePWSTRSafeHandle", true)]
+    [InlineData("AllocateBuffer", "AllocateBuffer", "CoTaskMemFreeSafeHandle", false)] // [RAIIFree] on an extern out void*.
+    [InlineData("AllocateBuffer", "AllocateBuffer", "CoTaskMemFreeSafeHandle", true)]
+    [InlineData("CreateFoo", "CreateFoo", "CoTaskMemFreeCrossWinMDFreeWith_HFOOSafeHandle", false)] // [RAIIFree] on a handle typedef from this winmd.
+    [InlineData("CreateFoo", "CreateFoo", "CoTaskMemFreeCrossWinMDFreeWith_HFOOSafeHandle", true)]
+    public void CrossWinMD_ReleaseMethod(string api, string member, string expectedOwner, bool allowMarshaling)
     {
         this.generator = this.CreateSuperGenerator([.. DefaultMetadataPaths, CrossWinMDFreeWithMetadataPath], DefaultTestGeneratorOptions with { AllowMarshaling = allowMarshaling });
         this.GenerateApi(api);
 
         Assert.True(this.IsMethodGenerated("CoTaskMemFree"));
-        Assert.NotNull(this.compilation.GetTypeByMetadataName($"Windows.Win32.{expectedOwner}"));
+        Assert.Contains(this.FindGeneratedMethod(member), method => method.ParameterList.Parameters.Any(parameter =>
+            parameter.Modifiers.Any(SyntaxKind.OutKeyword) && parameter.Type?.ToString() == $"global::Windows.Win32.{expectedOwner}"));
     }
 
     /// <summary>
-    /// Verifies that a contextual release method that no loaded winmd defines is ignored rather than failing generation,
+    /// Verifies that a COM interface inheriting a Windows.Win32 interface with annotated members generates those members.
+    /// </summary>
+    /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>
+    [Theory, CombinatorialData]
+    public void CrossWinMD_InheritedMembersWithReleaseMethod(bool allowMarshaling)
+    {
+        this.generator = this.CreateSuperGenerator([.. DefaultMetadataPaths, CrossWinMDFreeWithMetadataPath], DefaultTestGeneratorOptions with { AllowMarshaling = allowMarshaling });
+        this.GenerateApi("IDerivedJob");
+
+        Assert.True(this.IsMethodGenerated("CoTaskMemFree"));
+    }
+
+    /// <summary>
+    /// Verifies that SafeHandles for same-named value types from different winmds, released by the same method, get different names.
+    /// </summary>
+    [Fact]
+    public void CrossWinMD_SafeHandleNamesIncludeValueNamespace()
+    {
+        this.generator = this.CreateSuperGenerator([.. DefaultMetadataPaths, CrossWinMDFreeWithMetadataPath, CrossWinMDFreeWithOtherMetadataPath], DefaultTestGeneratorOptions);
+        Assert.True(this.generator.TryGenerate("CreateFoo", TestContext.Current.CancellationToken));
+        Assert.True(this.generator.TryGenerate("CreateOtherFoo", TestContext.Current.CancellationToken));
+        this.CollectGeneratedCode(this.generator);
+        this.AssertNoDiagnostics();
+
+        Assert.NotNull(this.compilation.GetTypeByMetadataName("Windows.Win32.CoTaskMemFreeCrossWinMDFreeWith_HFOOSafeHandle"));
+        Assert.NotNull(this.compilation.GetTypeByMetadataName("Windows.Win32.CoTaskMemFreeCrossWinMDFreeWithOther_HFOOSafeHandle"));
+    }
+
+    /// <summary>
+    /// Verifies that a release method defined in several loaded winmds is generated from the winmd that defines the released value,
+    /// or when no winmd defines that value, from Windows.Win32.
+    /// </summary>
+    /// <param name="api">The API whose out value is annotated.</param>
+    /// <param name="releaseMethod">The release method, which Windows.Win32 and Windows.Wdk both define.</param>
+    [Theory]
+    [InlineData("OpenEngine", "FwpmEngineClose0")] // HANDLE is defined in Windows.Win32.
+    [InlineData("AllocateWfpMemory", "FwpmFreeMemory0")] // void* is defined in no winmd.
+    public void CrossWinMD_ReleaseMethodInSeveralWinmds(string api, string releaseMethod)
+    {
+        this.generator = this.CreateSuperGenerator([MetadataPath, WdkMetadataPath, CrossWinMDFreeWithMetadataPath], DefaultTestGeneratorOptions);
+        this.GenerateApi(api);
+
+        Assert.NotEmpty(this.compilation.GetTypeByMetadataName("Windows.Win32.PInvoke")!.GetMembers(releaseMethod));
+        Assert.Empty(this.compilation.GetTypeByMetadataName("Windows.Wdk.PInvoke")?.GetMembers(releaseMethod) ?? []);
+    }
+
+    /// <summary>
+    /// Verifies that a release method that no loaded winmd defines is ignored rather than failing generation,
+    /// leaving the raw native value in the friendly overload.
+    /// </summary>
+    /// <param name="api">The API to generate.</param>
+    /// <param name="member">The method whose friendly overload returns the value.</param>
+    /// <param name="valueType">The native value type.</param>
+    /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>
+    [Theory]
+    [InlineData("IMissingReleaseResult", "GetName", "PWSTR", false)] // [FreeWith] on a COM out PWSTR.
+    [InlineData("IMissingReleaseResult", "GetName", "PWSTR", true)]
+    [InlineData("CreateMissing", "CreateMissing", "HMISSING", false)] // [RAIIFree] on a handle typedef.
+    [InlineData("CreateMissing", "CreateMissing", "HMISSING", true)]
+    public void CrossWinMD_ReleaseMethodNotInLoadedMetadataIsIgnored(string api, string member, string valueType, bool allowMarshaling)
+    {
+        this.generator = this.CreateSuperGenerator([.. DefaultMetadataPaths, CrossWinMDFreeWithMetadataPath], DefaultTestGeneratorOptions with { AllowMarshaling = allowMarshaling });
+        this.GenerateApi(api);
+
+        Assert.Contains(this.FindGeneratedMethod(member), method => method.ParameterList.Parameters.Any(parameter =>
+            parameter.Modifiers.Any(SyntaxKind.OutKeyword) && parameter.Type?.ToString().EndsWith("." + valueType, StringComparison.Ordinal) is true));
+        Assert.DoesNotContain(this.FindGeneratedMethod(member), method => method.ParameterList.ToString().Contains("SafeHandle"));
+    }
+
+    /// <summary>
+    /// Verifies that a contextual release method is ignored when no winmd is loaded that defines it,
     /// as when a single <see cref="Generator"/> gets its Windows.Win32 projection from a referenced assembly.
     /// </summary>
     [Fact]

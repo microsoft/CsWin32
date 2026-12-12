@@ -30,20 +30,21 @@ public partial class Generator
                 return knownOwner;
             }
 
-            if (!this.TryFindReleaseMethod(releaseMethod, valueType, out Generator? releaseMethodOwner, out MethodDefinitionHandle releaseMethodHandle))
+            if (!this.TryFindReleaseMethod(releaseMethod, valueType, out QualifiedMethodDefinitionHandle releaseMethodHandle))
             {
                 // No loaded winmd defines the cleanup function, so the value cannot be given an owner.
                 return null;
             }
 
-            if (releaseMethodOwner != this)
+            if (releaseMethodHandle.Generator != this)
             {
+                Generator releaseMethodOwner = releaseMethodHandle.Generator;
                 TypeSyntax? ownerType = null;
                 releaseMethodOwner.volatileCode.GenerationTransaction(() => ownerType = releaseMethodOwner.RequestSafeHandle(releaseMethod, valueType, allowAbstract));
                 return ownerType;
             }
 
-            MethodDefinition releaseMethodDef = this.Reader.GetMethodDefinition(releaseMethodHandle);
+            MethodDefinition releaseMethodDef = this.Reader.GetMethodDefinition(releaseMethodHandle.MethodHandle);
             string releaseMethodModule = this.GetNormalizedModuleName(releaseMethodDef.GetImport());
 
             MethodSignature<TypeHandleInfo> releaseMethodSignature = releaseMethodDef.DecodeSignature(this.SignatureHandleProvider, null);
@@ -134,7 +135,7 @@ public partial class Generator
 
             this.volatileCode.GenerationTransaction(delegate
             {
-                this.RequestExternMethod(releaseMethodHandle);
+                this.RequestExternMethod(releaseMethodHandle.MethodHandle);
             });
 
             // Collect all the known invalid values for this handle.
@@ -413,39 +414,24 @@ public partial class Generator
     /// </summary>
     /// <param name="releaseMethod">The cleanup function name.</param>
     /// <param name="valueType">The native value to be released, if known. When the cleanup function is not defined locally, the winmd that defines this value is searched first.</param>
-    /// <param name="owner">Receives the generator whose winmd defines the cleanup function.</param>
-    /// <param name="releaseMethodHandle">Receives the cleanup function, in <paramref name="owner"/>'s metadata.</param>
+    /// <param name="releaseMethodHandle">Receives the cleanup function and the generator whose winmd defines it.</param>
     /// <returns><see langword="true"/> if a loaded winmd defines the cleanup function; otherwise <see langword="false"/>.</returns>
-    private bool TryFindReleaseMethod(string releaseMethod, TypeHandleInfo? valueType, [NotNullWhen(true)] out Generator? owner, out MethodDefinitionHandle releaseMethodHandle)
+    private bool TryFindReleaseMethod(string releaseMethod, TypeHandleInfo? valueType, out QualifiedMethodDefinitionHandle releaseMethodHandle)
     {
         if (this.GetMethodByName(releaseMethod) is MethodDefinitionHandle localHandle)
         {
-            owner = this;
-            releaseMethodHandle = localHandle;
+            releaseMethodHandle = new(this, localHandle);
             return true;
         }
 
-        if (this.SuperGenerator is not null)
+        Generator? valueOwner = valueType is HandleTypeHandleInfo handle && handle.Generator.TryGetTypeDefHandle(handle.Handle, out QualifiedTypeDefinitionHandle valueTypeDef)
+            ? valueTypeDef.Generator
+            : null;
+        if (this.SuperGenerator is not null && this.SuperGenerator.TryFindReleaseMethod(releaseMethod, this, valueOwner, out releaseMethodHandle))
         {
-            Generator? valueOwner = valueType is HandleTypeHandleInfo handle && handle.Generator.TryGetTypeDefHandle(handle.Handle, out QualifiedTypeDefinitionHandle valueTypeDef)
-                ? valueTypeDef.Generator
-                : null;
-            IEnumerable<Generator> candidates = this.SuperGenerator.Generators.Values
-                .Where(g => g != this)
-                .OrderBy(g => g == valueOwner ? 0 : 1)
-                .ThenBy(g => g.InputAssemblyName, StringComparer.Ordinal);
-            foreach (Generator candidate in candidates)
-            {
-                if (candidate.GetMethodByName(releaseMethod) is MethodDefinitionHandle candidateHandle)
-                {
-                    owner = candidate;
-                    releaseMethodHandle = candidateHandle;
-                    return true;
-                }
-            }
+            return true;
         }
 
-        owner = null;
         releaseMethodHandle = default;
         return false;
     }

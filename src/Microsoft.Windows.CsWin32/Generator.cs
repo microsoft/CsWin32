@@ -2114,11 +2114,10 @@ public partial class Generator : IGenerator, IDisposable
         foreach (ParameterHandle parameterHandle in methodDefinition.GetParameters())
         {
             Parameter parameter = this.Reader.GetParameter(parameterHandle);
-            if (this.TryGetContextualReleaseMethod(parameter.GetCustomAttributes(), out string? releaseMethod))
+            if (this.TryGetContextualReleaseMethod(parameter.GetCustomAttributes(), out string? releaseMethod)
+                && this.TryFindReleaseMethod(releaseMethod, valueType: null, out Generator? releaseMethodOwner, out MethodDefinitionHandle releaseMethodHandle))
             {
-                MethodDefinitionHandle releaseMethodHandle = this.GetMethodByName(releaseMethod)
-                    ?? throw new GenerationFailedException("Unable to find release method named: " + releaseMethod);
-                this.RequestExternMethod(releaseMethodHandle);
+                releaseMethodOwner.volatileCode.GenerationTransaction(() => releaseMethodOwner.RequestExternMethod(releaseMethodHandle));
             }
         }
 

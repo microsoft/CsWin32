@@ -131,6 +131,11 @@ tell CsWin32 which cleanup function owns that particular result. Friendly overlo
 can return a SafeHandle for pointer-shaped allocations as well as native handles.
 Unannotated pointers and the raw native signatures are unchanged.
 
+[3rd party metadata](3rdPartyMetadata.md) can name a cleanup function from another loaded
+winmd, such as `[FreeWith("CoTaskMemFree")]` from the Windows metadata. CsWin32 generates
+that function and its SafeHandle from the winmd that defines it. If no loaded winmd
+defines the cleanup function, the annotation is ignored.
+
 CsWin32-generated SafeHandles expose a `DangerousValue` property with the original native type.
 For example, `SHGetKnownFolderPath` supplies a `CoTaskMemFreePWSTRSafeHandle` whose
 `DangerousValue` is `PWSTR`, although `CoTaskMemFree` accepts `void*`. Reading this

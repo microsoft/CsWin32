@@ -1,4 +1,5 @@
 variables:
+  AZURE_ARTIFACTS_FEED: https://pkgs.dev.azure.com/devdiv/DevDiv/_packaging/VS-Platform/nuget/v3/index.json
   EnableMicroBuild: true
   # These variables are required for MicroBuild tasks
   TeamName: VS IDE

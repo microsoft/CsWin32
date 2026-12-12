@@ -18,19 +18,12 @@ steps:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
 - ${{ if not(parameters.IsOptProf) }}:
-  - powershell: |
-      $config = [xml](Get-Content nuget.config)
-      $source = @($config.configuration.packageSources.add | Where-Object { $_.value -eq $env:AZURE_ARTIFACTS_FEED })
-      if ($source.Count -ne 1) {
-        throw "Expected one CFS package source for test-reference downloads."
-      }
-      Set-Item -LiteralPath "env:NuGetPackageSourceCredentials_$($source[0].key)" -Value "Username=build;Password=$env:SYSTEM_ACCESSTOKEN;ValidAuthenticationTypes=Basic"
-      tools/dotnet-test-cloud.ps1 -Configuration $(BuildConfiguration) -Agent $(Agent.JobName) -PublishResults
+  - powershell: tools/dotnet-test-cloud.ps1 -Configuration $(BuildConfiguration) -Agent $(Agent.JobName) -PublishResults
     displayName: 🧪 dotnet test
     condition: and(succeeded(), ${{ parameters.RunTests }})
     env:
       # In-process NuGet clients in tests do not invoke the CLI credential provider.
-      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      NuGetPackageSourceCredentials_VS-Platform: Username=build;Password=$(System.AccessToken);ValidAuthenticationTypes=Basic
 
 - ${{ if parameters.IsOptProf }}:
   - script: dotnet pack src\VSInsertionMetadata -c $(BuildConfiguration) -warnaserror /bl:"$(Build.ArtifactStagingDirectory)/build_logs/VSInsertion-Pack.binlog"

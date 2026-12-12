@@ -4,15 +4,14 @@ parameters:
   default: ''
 
 steps:
+- powershell: |
+    Copy-Item azure-pipelines/nuget.config nuget.config -Force
+  displayName: ⚙ Use the VS-Platform NuGet feed
+
 - task: NuGetAuthenticate@1
   displayName: 🔏 Authenticate NuGet feeds
 
 - powershell: |
-    $config = [xml](Get-Content nuget.config)
-    $sources = @($config.configuration.packageSources.add)
-    if ($sources.Count -ne 1 -or $sources[0].value -ne $env:AZURE_ARTIFACTS_FEED) {
-      throw "CFS did not configure nuget.config with the selected Azure Artifacts feed."
-    }
     $AccessToken = '$(System.AccessToken)' # Avoid specifying the access token directly on the init.ps1 command line to avoid it showing up in errors
     .\init.ps1 -AccessToken $AccessToken ${{ parameters['initArgs'] }} -UpgradePrerequisites -NoNuGetCredProvider
     dotnet --info

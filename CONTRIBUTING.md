@@ -29,9 +29,17 @@ See [.NET Core Versioning](https://learn.microsoft.com/dotnet/core/versions/) fo
 
 ## Package restore
 
-The easiest way to restore packages may be to run `init.ps1` which automatically authenticates
-to the feeds that packages for this repo come from, if any.
-`dotnet restore` or `nuget restore` also work but may require extra steps to authenticate to any applicable feeds.
+Run `./init.ps1` to install dependencies and restore packages from nuget.org.
+No feed credentials are required.
+
+If your Microsoft-managed environment blocks nuget.org, use the internal feed instead:
+
+```pwsh
+Copy-Item azure-pipelines/nuget.config nuget.config -Force
+./init.ps1 -Interactive
+```
+
+Do not commit this local change to `nuget.config`.
 
 ## Building
 
@@ -48,23 +56,8 @@ When we identify a gem that we should support but do not yet support, file [an i
 
 To consume a newer [win32metadata](https://github.com/microsoft/win32metadata) release, update the `MetadataVersion` (and, when a new WDK metadata package ships, `WDKMetadataVersion`) property in `Directory.Packages.props`.
 
-CsWin32 restores these packages from the `msft_consumption` feed (`azure-public/vside`), which pulls them from nuget.org via an upstream source. A new package version is **not** available on the feed until it has been *pulled through* at least once, and only a feed **Collaborator/Contributor** can trigger that. Regular contributors typically only have **Reader** access, so a plain `dotnet restore` of the new version fails with `NU1102` until the package is on the feed.
-
-Azure Artifacts can take [3-6 hours to discover a newly published nuget.org package](https://learn.microsoft.com/azure/devops/artifacts/concepts/upstream-sources#upstream-sources-health-status).
-If the pull-through pipeline also fails with `NU1102` despite the package being available on nuget.org, wait for upstream discovery and queue it again before rerunning the PR checks.
-
-To pull the new version through:
-
-1. Push your branch (with the bumped `MetadataVersion`) to GitHub.
-2. Queue the **CsWin32 unofficial** Azure Pipeline (`devdiv/DevDiv`, definition `25100`, YAML `azure-pipelines/unofficial.yml`) against your branch. Its build agent runs as a feed Collaborator, so its restore pulls the new package onto the feed automatically.
-3. Wait until the pipeline reaches its `dotnet build` step, then confirm the version is on the feed (it is then restorable by everyone, including the GitHub Actions PR build):
-
-   ```pwsh
-   $idx = Invoke-RestMethod "https://pkgs.dev.azure.com/azure-public/vside/_packaging/msft_consumption/nuget/v3/flat2/microsoft.windows.sdk.win32metadata/index.json"
-   $idx.versions | Where-Object { $_ -like '<new-version>*' }
-   ```
-
-After the package is on the feed, build and run the tests (`dotnet test --filter "TestCategory!=RequiresHardware"`) and fix any regressions before opening the PR.
+Build and run the tests (`dotnet test --filter "TestCategory!=RequiresHardware"`) and
+fix any regressions before opening the PR.
 
 [pwsh]: https://learn.microsoft.com/powershell/scripting/install/installing-powershell
 
@@ -107,10 +100,6 @@ Configuration is in the `.github/renovate.json` file.
 [Learn more about configuring Renovate](https://docs.renovatebot.com/configuration-options/).
 
 When changing the renovate.json file, follow [these validation steps](https://docs.renovatebot.com/config-validation/).
-
-Renovate PR validation retries package and tool restores up to 10 times, with 60 seconds between attempts, only when Azure Artifacts reports `No local versions of package` for an upstream package that has not been saved to the feed. Generic tool-download failures, authentication errors without that cache-miss message, and other restore errors fail immediately. When retries are enabled, tool restore uses detailed output so the underlying feed error is available for classification. This retry window does not replace the authenticated pull-through pipeline or the upstream discovery wait described above.
-
-Run `./test/Restore.Tests.ps1` with PowerShell to exercise the retry behavior without restoring packages or installing test dependencies. These regression checks also run in the Windows and Linux build jobs.
 
 If Renovate is not creating pull requests when you expect it to, check that the [Renovate GitHub App](https://github.com/apps/renovate) is configured for your account or repo.
 

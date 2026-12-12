@@ -8,8 +8,8 @@ on:
     - main
     - microbuild
 
-env:
-  RestoreRetryCount: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'renovate[bot]' && 10 || 1 }}
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -25,9 +25,14 @@ jobs:
         args: --do-not-warn-for-redirect-to https://learn.microsoft.com*,https://dotnet.microsoft.com/*,https://dev.azure.com/*,https://app.codecov.io/* -p docfx -i https://aka.ms/onboardsupport,https://aka.ms/spot,https://msrc.microsoft.com/*,https://www.microsoft.com/msrc*,https://microsoft.com/msrc*,https://www.npmjs.com/package/*,https://get.dot.net/
     - name: ⚙ Install prerequisites
       run: |
-        ./init.ps1 -UpgradePrerequisites -RestoreRetryCount $env:RestoreRetryCount
+        ./init.ps1 -UpgradePrerequisites -NoNuGetCredProvider
         dotnet --info
       shell: pwsh
     - name: 📚 Verify docfx build
-      run: dotnet docfx docfx/docfx.json --warningsAsErrors --disableGitFeatures
+      run: |
+        Write-Host "NuGet audit warnings were reported by prerequisite restore; skip duplicate auditing during Docfx metadata extraction."
+        dotnet docfx docfx/docfx.json --warningsAsErrors --disableGitFeatures
+      shell: pwsh
+      env:
+        NuGetAudit: false
       if: runner.os == 'Linux'

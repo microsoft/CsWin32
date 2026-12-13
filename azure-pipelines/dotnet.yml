@@ -21,6 +21,9 @@ steps:
   - powershell: tools/dotnet-test-cloud.ps1 -Configuration $(BuildConfiguration) -Agent $(Agent.JobName) -PublishResults
     displayName: 🧪 dotnet test
     condition: and(succeeded(), ${{ parameters.RunTests }})
+    env:
+      # In-process NuGet clients in tests do not invoke the CLI credential provider.
+      NuGetPackageSourceCredentials_VS-Platform: Username=build;Password=$(System.AccessToken);ValidAuthenticationTypes=Basic
 
 - ${{ if parameters.IsOptProf }}:
   - script: dotnet pack src\VSInsertionMetadata -c $(BuildConfiguration) -warnaserror /bl:"$(Build.ArtifactStagingDirectory)/build_logs/VSInsertion-Pack.binlog"

@@ -3,9 +3,6 @@ trigger:
   branches:
     include:
     - main
-    - microbuild
-    - 'renovate/*'
-    - 'validate/*'
   paths:
     exclude:
     - doc/
@@ -13,6 +10,9 @@ trigger:
     - .vscode/
     - azure-pipelines/release.yml
     - azure-pipelines/vs-insertion.yml
+
+# Validate all pull requests on GitHub-hosted runners, without internal service connections.
+pr: none
 
 parameters:
 # As an entrypoint pipeline yml file, all parameters here show up in the Queue Run dialog.

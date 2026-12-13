@@ -11,6 +11,9 @@ resources:
   - pipeline: CI
     source: CsWin32
     trigger:
+      branches:
+        include:
+        - main
       tags:
       - auto-release
 

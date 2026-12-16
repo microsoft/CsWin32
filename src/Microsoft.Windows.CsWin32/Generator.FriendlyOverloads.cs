@@ -635,7 +635,7 @@ public partial class Generator
                 IdentifierNameSyntax localName = IdentifierName(externParam.Identifier.ValueText + "Local");
 
                 // NOTE: We don't handle scenarios where the parameter is [MemorySize] annotated (e.g. EnumProcessModules) or [NativeArrayInfo] (e.g. ITypeInfo.GetNames)
-                if (this.RequestSafeHandle(outReleaseMethod, pointedElementInfo) is TypeSyntax safeHandleType)
+                if (this.RequestSafeHandle(outReleaseMethod, pointedElementInfo, invalidHandleValues: this.GetInvalidHandleValues(paramAttributes)) is TypeSyntax safeHandleType)
                 {
                     // out SafeHandle
                     parameters[paramIndex] = externParam
@@ -658,14 +658,14 @@ public partial class Generator
                     {
                         IdentifierNameSyntax safeHandleLocalName = IdentifierName(externParam.Identifier.ValueText + "SafeHandle");
 
-                        // SafeHandle SomeSafeHandle = new SafeHandle(default, ownsHandle: true);
+                        // Initialize to an invalid value in case the native call throws before assigning the handle.
                         leadingStatements.Add(
                             LocalDeclarationStatement(
                                 VariableDeclaration(
                                     safeHandleType,
                                     [VariableDeclarator(
                                         safeHandleLocalName.Identifier,
-                                        EqualsValueClause(ObjectCreationExpression(safeHandleType, [Argument(LiteralExpression(SyntaxKind.DefaultLiteralExpression)), ownsHandleArgument])))])));
+                                        EqualsValueClause(ObjectCreationExpression(safeHandleType, [Argument(IntPtrExpr(GetPreferredInvalidHandleValue(this.GetInvalidHandleValues(paramAttributes)))), ownsHandleArgument])))])));
 
                         // global::System.Runtime.InteropServices.Marshal.InitHandle(SomeSafeHandle, SomeLocal);
                         trailingStatements.Add(
@@ -1469,7 +1469,7 @@ public partial class Generator
         }
 
         TypeSyntax? returnSafeHandleType = this.TryGetResourceReleaseMethod(originalSignature.ReturnType, returnTypeAttributes, out string? returnReleaseMethod)
-            ? this.RequestSafeHandle(returnReleaseMethod, originalSignature.ReturnType) : null;
+            ? this.RequestSafeHandle(returnReleaseMethod, originalSignature.ReturnType, invalidHandleValues: this.GetInvalidHandleValues(returnTypeAttributes)) : null;
 
         IdentifierNameSyntax resultLocal = IdentifierName("__result");
 
@@ -1477,7 +1477,7 @@ public partial class Generator
         {
             IdentifierNameSyntax resultSafeHandleLocal = IdentifierName("__resultSafeHandle");
 
-            // SafeHandle __resultSafeHandle = new SafeHandle(default, ownsHandle: true);
+            // Initialize to an invalid value in case the native call throws before returning the handle.
             leadingStatements.Add(
                 LocalDeclarationStatement(
                     VariableDeclaration(
@@ -1489,7 +1489,7 @@ public partial class Generator
                                     ObjectCreationExpression(
                                         returnSafeHandleType,
                                         [
-                                            Argument(LiteralExpression(SyntaxKind.DefaultLiteralExpression)),
+                                            Argument(IntPtrExpr(GetPreferredInvalidHandleValue(this.GetInvalidHandleValues(returnTypeAttributes)))),
                                             Argument(
                                                 NameColon(IdentifierName("ownsHandle")),
                                                 refKindKeyword: default,

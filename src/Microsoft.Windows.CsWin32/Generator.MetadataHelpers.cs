@@ -314,11 +314,7 @@ public partial class Generator
 
     private bool IsDelegateReference(TypeHandleInfo typeHandleInfo, out QualifiedTypeDefinition delegateTypeDef)
     {
-        if (typeHandleInfo is PointerTypeHandleInfo { ElementType: HandleTypeHandleInfo handleInfo })
-        {
-            return this.IsDelegateReference(handleInfo, out delegateTypeDef);
-        }
-        else if (typeHandleInfo is HandleTypeHandleInfo handleInfo1)
+        if (typeHandleInfo is HandleTypeHandleInfo handleInfo1)
         {
             return this.IsDelegateReference(handleInfo1, out delegateTypeDef);
         }

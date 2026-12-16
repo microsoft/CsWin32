@@ -1399,8 +1399,14 @@ public partial class Generator
             return false;
         }
 
-        ParameterHandleCollection parameters = methodDefinition.GetParameters();
-        if (parameters.Count != 2)
+        // The sequence-zero return row is optional and is not a signature parameter.
+        Parameter[] parameters = methodDefinition.GetParameters()
+            .Select(qmd.Reader.GetParameter)
+            .Where(parameter => parameter.SequenceNumber > 0)
+            .ToArray();
+        if (signature.ParameterTypes.Length != 1
+            || parameters.Length != 1
+            || parameters[0].SequenceNumber != 1)
         {
             return false;
         }
@@ -1419,7 +1425,7 @@ public partial class Generator
                 return false;
             }
 
-            Parameter propertyTypeParameter = qmd.Reader.GetParameter(parameters.Skip(1).Single());
+            Parameter propertyTypeParameter = parameters[0];
             TypeHandleInfo propertyTypeInfo = signature.ParameterTypes[0];
             TypeSyntaxAndMarshaling propertyTypeSyntax = propertyTypeInfo.ToTypeSyntax(syntaxSettings, GeneratingElement.Property, propertyTypeParameter.GetCustomAttributes().QualifyWith(qmd.Generator), propertyTypeParameter.Attributes);
             marshalAsAttribute = propertyTypeSyntax.MarshalAsAttribute;

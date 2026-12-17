@@ -2,7 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 //
 // Contextual ownership without type-level RAIIFree, including exact native types,
-// incompatible cleanup, cleanup requiring caller-supplied context, and cleanup returning BOOLEAN.
+// incompatible cleanup, cleanup requiring caller-supplied context, cleanup returning BOOLEAN,
+// and producer-only GDI ownership with an AlsoUsableFor cleanup conversion.
 // Assemble with: ilasm /dll /output=SafeHandleOwnership.winmd SafeHandleOwnership.il
 
 .assembly extern netstandard { .publickeytoken = (CC 7B 13 FF CD 2D DD 51) .ver 2:1:0:0 }
@@ -274,5 +275,58 @@
   {
     .param [1]
     .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.FreeWithAttribute::.ctor(string) = (01 00 0B 46 72 65 65 42 6F 6F 6C 65 61 6E 00 00)
+  }
+}
+
+.class public sequential ansi sealed beforefieldinit Windows.Win32.Foundation.BOOL
+       extends [netstandard]System.ValueType
+{
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.NativeTypedefAttribute::.ctor() = (01 00 00 00)
+  .field public int32 Value
+}
+
+.class public sequential ansi sealed beforefieldinit Windows.Win32.Test.Gdi.HGDIOBJ
+       extends [netstandard]System.ValueType
+{
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.NativeTypedefAttribute::.ctor() = (01 00 00 00)
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  .field public void* Value
+}
+
+.class public sequential ansi sealed beforefieldinit Windows.Win32.Test.Gdi.HRGN
+       extends [netstandard]System.ValueType
+{
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.NativeTypedefAttribute::.ctor() = (01 00 00 00)
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.AlsoUsableForAttribute::.ctor(string) = (01 00 07 48 47 44 49 4F 42 4A 00 00)
+  .field public void* Value
+}
+
+.class public sequential ansi sealed beforefieldinit Windows.Win32.Test.Gdi.INCOMPATIBLE_HRGN
+       extends [netstandard]System.ValueType
+{
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.NativeTypedefAttribute::.ctor() = (01 00 00 00)
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  .field public void* Value
+}
+
+.class public abstract auto autochar sealed beforefieldinit Windows.Win32.Test.Gdi.Apis
+       extends [netstandard]System.Object
+{
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Foundation.BOOL DeleteObject(valuetype Windows.Win32.Test.Gdi.HGDIOBJ resource) cil managed { }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Test.Gdi.HRGN CreateRectRgn() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0C 44 65 6C 65 74 65 4F 62 6A 65 63 74 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Test.Gdi.HRGN CreateBorrowedRegion() cil managed { }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Test.Gdi.INCOMPATIBLE_HRGN CreateIncompatibleRegion() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0C 44 65 6C 65 74 65 4F 62 6A 65 63 74 00 00)
   }
 }

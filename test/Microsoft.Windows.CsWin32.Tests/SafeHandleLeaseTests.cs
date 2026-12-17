@@ -68,6 +68,79 @@ public class SafeHandleLeaseTests : GeneratorTestBase
     }
 
     /// <summary>
+    /// Verifies producer-only GDI ownership across an explicit native handle conversion without owning borrowed regions.
+    /// </summary>
+    /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>
+    [Theory, CombinatorialData]
+    public void ProducerOnlyGdiOwnerPreservesRegionType(bool allowMarshaling)
+    {
+        this.GenerateFixture("Gdi", allowMarshaling, "CreateRectRgn", "CreateBorrowedRegion");
+        this.compilation = this.AddCode("""
+            using Windows.Win32;
+            using Windows.Win32.Test.Gdi;
+            static class Usage
+            {
+                static void Use()
+                {
+                    using DeleteObjectHRGNSafeHandle owner = PInvoke.CreateRectRgn_SafeHandle();
+                    using var lease = owner.Lease();
+                    HRGN region = lease.Value;
+                    HGDIOBJ compatible = region;
+                    HRGN borrowed = PInvoke.CreateBorrowedRegion();
+                }
+            }
+            """);
+        this.AssertNoDiagnostics(logAllGeneratedCode: false);
+
+        INamedTypeSymbol? regionType = this.compilation.GetTypeByMetadataName("Windows.Win32.Test.Gdi.HRGN");
+        INamedTypeSymbol? objectType = this.compilation.GetTypeByMetadataName("Windows.Win32.Test.Gdi.HGDIOBJ");
+        INamedTypeSymbol? owner = this.compilation.GetTypeByMetadataName("Windows.Win32.DeleteObjectHRGNSafeHandle");
+        Assert.NotNull(regionType);
+        Assert.NotNull(objectType);
+        Assert.NotNull(owner);
+        Assert.False(SymbolEqualityComparer.Default.Equals(regionType, objectType));
+        IPropertySymbol dangerousValue = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(owner.GetMembers("DangerousValue")));
+        INamedTypeSymbol lease = Assert.Single(owner.GetTypeMembers("LeaseScope"));
+        IPropertySymbol leaseValue = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(lease.GetMembers("Value")));
+        Assert.True(SymbolEqualityComparer.Default.Equals(regionType, dangerousValue.Type));
+        Assert.True(SymbolEqualityComparer.Default.Equals(regionType, leaseValue.Type));
+
+        MethodDeclarationSyntax producer = Assert.Single(this.FindGeneratedMethod("CreateRectRgn_SafeHandle"));
+        IMethodSymbol producerSymbol = Assert.IsAssignableFrom<IMethodSymbol>(this.compilation.GetSemanticModel(producer.SyntaxTree).GetDeclaredSymbol(producer, TestContext.Current.CancellationToken));
+        Assert.True(SymbolEqualityComparer.Default.Equals(owner, producerSymbol.ReturnType));
+        MethodDeclarationSyntax borrowed = Assert.Single(this.FindGeneratedMethod("CreateBorrowedRegion"));
+        IMethodSymbol borrowedSymbol = Assert.IsAssignableFrom<IMethodSymbol>(this.compilation.GetSemanticModel(borrowed.SyntaxTree).GetDeclaredSymbol(borrowed, TestContext.Current.CancellationToken));
+        Assert.True(SymbolEqualityComparer.Default.Equals(regionType, borrowedSymbol.ReturnType));
+        Assert.Empty(this.FindGeneratedMethod("CreateBorrowedRegion_SafeHandle"));
+
+        TypeDeclarationSyntax cleanupOwner = Assert.IsAssignableFrom<TypeDeclarationSyntax>(Assert.Single(this.FindGeneratedType("DeleteObjectSafeHandle")));
+        Assert.True(SymbolEqualityComparer.Default.Equals(owner.BaseType, this.compilation.GetSemanticModel(cleanupOwner.SyntaxTree).GetDeclaredSymbol(cleanupOwner, TestContext.Current.CancellationToken)));
+        MethodDeclarationSyntax releaseHandle = Assert.Single(cleanupOwner.Members.OfType<MethodDeclarationSyntax>(), method => method.Identifier.ValueText == "ReleaseHandle");
+        InvocationExpressionSyntax release = Assert.IsType<InvocationExpressionSyntax>(releaseHandle.ExpressionBody?.Expression);
+        SemanticModel model = this.compilation.GetSemanticModel(release.SyntaxTree);
+        IMethodSymbol cleanup = Assert.IsAssignableFrom<IMethodSymbol>(model.GetSymbolInfo(release, TestContext.Current.CancellationToken).Symbol);
+        Assert.Equal("DeleteObject", cleanup.Name);
+        Assert.Equal("BOOL", cleanup.ReturnType.Name);
+        Assert.True(SymbolEqualityComparer.Default.Equals(objectType, Assert.Single(cleanup.Parameters).Type));
+        Assert.True(SymbolEqualityComparer.Default.Equals(objectType, model.GetTypeInfo(Assert.Single(release.ArgumentList.Arguments).Expression, TestContext.Current.CancellationToken).Type));
+    }
+
+    /// <summary>
+    /// Verifies that a pointer-sized region without the native conversion cannot share the GDI owner.
+    /// </summary>
+    /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>
+    [Theory, CombinatorialData]
+    public void ProducerOnlyGdiOwnershipRequiresConversion(bool allowMarshaling)
+    {
+        this.GenerateFixture("Gdi", allowMarshaling, "CreateRectRgn", "CreateIncompatibleRegion");
+        Assert.Single(this.FindGeneratedMethod("CreateRectRgn_SafeHandle"));
+        MethodDeclarationSyntax incompatible = Assert.Single(this.FindGeneratedMethod("CreateIncompatibleRegion"));
+        Assert.Equal("INCOMPATIBLE_HRGN", Assert.IsType<QualifiedNameSyntax>(incompatible.ReturnType).Right.Identifier.ValueText);
+        Assert.Empty(this.FindGeneratedMethod("CreateIncompatibleRegion_SafeHandle"));
+        Assert.Empty(this.FindGeneratedType("DeleteObjectINCOMPATIBLE_HRGNSafeHandle"));
+    }
+
+    /// <summary>
     /// Verifies that only the Win32 HANDLE gains SafeHandle inputs without type-level ownership annotations.
     /// </summary>
     /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>

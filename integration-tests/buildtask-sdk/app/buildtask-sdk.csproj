@@ -24,4 +24,16 @@
     <ProjectReference Include="..\dependency\buildtask-sdk-dependency.csproj" />
   </ItemGroup>
 
+  <!-- Simulate opening the solution before its first build in VS. -->
+  <Target Name="TestDesignTimeBuild" DependsOnTargets="Compile">
+    <ItemGroup>
+      <UnbuiltProjectReference Include="@(ReferencePath)"
+                               Condition="'%(ReferencePath.ReferenceSourceTarget)'=='ProjectReference' and !Exists('%(ReferencePath.Identity)')" />
+    </ItemGroup>
+    <Error Condition="'@(UnbuiltProjectReference)'==''"
+           Text="Expected an unbuilt project reference in ReferencePath." />
+    <Error Condition="'@(CsWin32GeneratedFiles)'==''"
+           Text="Expected CsWin32 to generate sources during the design-time build." />
+  </Target>
+
 </Project>

@@ -68,6 +68,10 @@ jobs:
     displayName: 🧪 dotnet build sdk-roslyn5 (extensionReceiver, build task)
     workingDirectory: $(Pipeline.Workspace)\integration-tests\sdk-roslyn5
     condition: eq(variables.currentSdk, 'true')
+  - pwsh: dotnet msbuild app\buildtask-sdk.csproj -restore -t:TestDesignTimeBuild -p:DesignTimeBuild=true -p:BuildingInsideVisualStudio=true -p:BuildProjectReferences=false -p:SkipCompilerExecution=true -p:ProvideCommandLineArgs=true
+    displayName: 🧪 Design-time build with unbuilt project reference
+    workingDirectory: $(Pipeline.Workspace)\integration-tests\buildtask-sdk
+    condition: eq(variables.currentSdk, 'true')
   - task: MSBuild@1
     displayName: 🧪 MSBuild buildtask-sdk-style
     inputs:

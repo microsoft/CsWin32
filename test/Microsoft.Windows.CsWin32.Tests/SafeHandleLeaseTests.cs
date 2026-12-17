@@ -175,12 +175,12 @@ public class SafeHandleLeaseTests : GeneratorTestBase
     [InlineData("net8.0", "string text; using (path) { text = ((path.DangerousValue).AsSpan()).Slice(1).ToString(); } WriteLine(text);", null)]
     [InlineData("net472", "WriteLine(path.DangerousValue.AsSpan().ToString());", "PInvoke016")]
     [InlineData("net8.0", "WriteLine(path.DangerousValue.AsSpan().ToString());", "PInvoke016")]
-    [InlineData("net472", "using (path) { var saved = path.DangerousValue.AsSpan(); }", "PInvoke017")]
-    [InlineData("net8.0", "using (path) { var saved = path.DangerousValue.AsSpan(); }", "PInvoke017")]
-    [InlineData("net472", "using (path) { var saved = ((Windows.Win32.Foundation.PCWSTR)path.DangerousValue).AsSpan(); }", "PInvoke017")]
-    [InlineData("net8.0", "using (path) { var saved = ((Windows.Win32.Foundation.PCWSTR)path.DangerousValue).AsSpan(); }", "PInvoke017")]
-    [InlineData("net472", "using var lease = path.Lease(); var saved = lease.Value.AsSpan().Slice(1);", "PInvoke017")]
-    [InlineData("net8.0", "using var lease = path.Lease(); var saved = lease.Value.AsSpan().Slice(1);", "PInvoke017")]
+    [InlineData("net8.0", "int length; char first; using (var lease = path.Lease()) { length = lease.Value.AsSpan().Length; first = lease.Value.AsSpan()[0]; }", null)]
+    [InlineData("net8.0", "string copy; char[] chars; using (var lease = path.Lease()) { copy = new string(lease.Value.AsSpan()); chars = lease.Value.AsSpan().ToArray(); }", null)]
+    [InlineData("net472", "using (path) { var span = path.DangerousValue.AsSpan(); WriteLine(span.ToString()); }", null)]
+    [InlineData("net8.0", "using var lease = path.Lease(); var span = lease.Value.AsSpan().Slice(1); WriteLine(span.ToString());", null)]
+    [InlineData("net472", "System.ReadOnlySpan<char> saved; using (path) { saved = ((Windows.Win32.Foundation.PCWSTR)path.DangerousValue).AsSpan(); }", "PInvoke017")]
+    [InlineData("net8.0", "System.Span<char> saved; using (var lease = path.Lease()) { saved = lease.Value.AsSpan().Slice(1); }", "PInvoke017")]
     [InlineData("net472", "WriteLine($\"Path: {path.DangerousValue}\");", "PInvoke016")]
     [InlineData("net8.0", "WriteLine($\"Path: {path.DangerousValue}\");", "PInvoke016")]
     [InlineData("net472", "System.FormattableString text; using (path) { text = $\"Path: {path.DangerousValue}\"; } WriteLine(text.ToString());", "PInvoke017")]
@@ -217,6 +217,49 @@ public class SafeHandleLeaseTests : GeneratorTestBase
             Assert.Equal(expectedDiagnostic, diagnostic.Id);
             Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         }
+    }
+
+    /// <summary>
+    /// Verifies that a bitmap descriptor may be populated locally but must not outlive its lease.
+    /// </summary>
+    /// <param name="body">Code in the lease scope.</param>
+    /// <param name="expectedDiagnostic">The expected diagnostic, if any.</param>
+    [Theory]
+    [InlineData("PICTDESC desc = new(); desc.bmp.hbitmap = lease.Value; Consume(desc);", null)]
+    [InlineData("PICTDESC desc = new(); desc.bmp.hbitmap = lease.Value; outer.picType = desc.picType;", null)]
+    [InlineData("PICTDESC desc = new(); desc.bmp.hbitmap = lease.Value; if (flag) return desc;", "PInvoke017")]
+    [InlineData("outer.bmp.hbitmap = lease.Value;", "PInvoke017")]
+    [InlineData("PICTDESC desc = new(); desc.bmp.hbitmap = lease.Value; System.Action action = () => Consume(desc);", "PInvoke017")]
+    [InlineData("bool same = lease.Value.Equals(default(HBITMAP)); DeleteObject(lease.Value);", null)]
+    [InlineData("var bitmap = lease.Value; PInvoke.DeleteObject(bitmap);", "PInvoke018")]
+    public async Task BitmapDescriptorDiagnostics(string body, string? expectedDiagnostic)
+    {
+        this.generator = this.CreateGenerator();
+        Assert.True(this.generator.TryGenerate("CreateCompatibleBitmap", CancellationToken.None));
+        Assert.True(this.generator.TryGenerate("PICTDESC", CancellationToken.None));
+        this.CollectGeneratedCode(this.generator);
+        this.compilation = this.AddCode($$"""
+            using Windows.Win32;
+            using Windows.Win32.Graphics.Gdi;
+            using Windows.Win32.System.Ole;
+            static class Usage
+            {
+                static void Consume(PICTDESC desc) { }
+                static void DeleteObject(HBITMAP bitmap) { }
+                static PICTDESC Use(DeleteObjectHBITMAPSafeHandle bitmapHandle, bool flag)
+                {
+                    PICTDESC outer = new();
+                    using (DeleteObjectHBITMAPSafeHandle.LeaseScope lease = bitmapHandle.Lease())
+                    {
+                        {{body}}
+                    }
+                    return outer;
+                }
+            }
+            """);
+        this.AssertNoDiagnostics(logAllGeneratedCode: false);
+        var diagnostics = await this.AnalyzeAsync();
+        Assert.Equal(expectedDiagnostic, diagnostics.SingleOrDefault()?.Id);
     }
 
     /// <summary>
@@ -534,8 +577,12 @@ public class SafeHandleLeaseTests : GeneratorTestBase
     [InlineData("using var lease = owner.Lease(); var copy = lease;", "PInvoke015")]
     [InlineData("using var lease = owner.Lease(); lease.Dispose();", "PInvoke015")]
     [InlineData("using var lease = owner.Lease(); PassLease(lease);", "PInvoke015")]
-    [InlineData("using var lease = owner.Lease(); var saved = lease.Value;", "PInvoke017")]
-    [InlineData("using (owner) { var saved = owner.DangerousValue; }", "PInvoke017")]
+    [InlineData("using var lease = owner.Lease(); var saved = lease.Value; PInvoke.ConsumeResource(saved);", null)]
+    [InlineData("using (owner) { var saved = owner.DangerousValue; PInvoke.ConsumeResource(saved); }", null)]
+    [InlineData("using var lease = owner.Lease(); if (lease.Value is var saved) Store = saved;", "PInvoke017")]
+    [InlineData("using var lease = owner.Lease(); var saved = lease.Value; Store = saved = lease.Value;", "PInvoke017")]
+    [InlineData("using (owner) { var saved = owner.DangerousValue; var copy = saved; Store = copy; }", "PInvoke017")]
+    [InlineData("using var lease = owner.Lease(); var saved = lease.Value; PInvoke.FreeShared(saved.Value);", "PInvoke018")]
     [InlineData("using (owner) { System.Action action = () => PInvoke.ConsumeResource(owner.DangerousValue); }", "PInvoke016")]
     [InlineData("using var lease = owner.Lease(); PInvoke.FreeShared(lease.Value.Value);", "PInvoke018")]
     [InlineData("using (owner) { PInvoke.FreeShared(owner.DangerousValue.Value); }", "PInvoke018")]
@@ -547,6 +594,7 @@ public class SafeHandleLeaseTests : GeneratorTestBase
             static unsafe class Usage
             {
                 static void Use(FreeSharedRESOURCE_ASafeHandle owner) { {{body}} }
+                static Windows.Win32.Test.RESOURCE_A Store { get; set; }
                 static void PassLease(FreeSharedRESOURCE_ASafeHandle.LeaseScope lease) { }
             }
             """);
@@ -575,15 +623,16 @@ public class SafeHandleLeaseTests : GeneratorTestBase
             using Windows.Win32;
             static unsafe class Usage
             {
+                internal static Windows.Win32.Test.RESOURCE_A savedOwner, savedLease;
                 static void Use(FreeSharedRESOURCE_ASafeHandle owner)
                 {
                     PInvoke.ConsumeResource(owner.DangerousValue);
                     using (owner)
                     {
-                        var savedOwner = owner.DangerousValue;
+                        savedOwner = owner.DangerousValue;
                         PInvoke.FreeShared(owner.DangerousValue.Value);
                         using var lease = owner.Lease();
-                        var savedLease = lease.Value;
+                        savedLease = lease.Value;
                         PInvoke.FreeShared(lease.Value.Value);
                     }
                 }
@@ -594,9 +643,9 @@ public class SafeHandleLeaseTests : GeneratorTestBase
         Assert.Equal(
             [
                 "Read DangerousValue inside the owner's using scope, or acquire a lease in a using local",
-                "Use DangerousValue directly in a call or copy its contents; do not save or return the raw resource",
+                "Do not return DangerousValue or store it outside its lifetime scope",
                 "Do not pass DangerousValue to 'FreeShared'; dispose the SafeHandle instead",
-                "Use Value directly in a call or copy its contents; do not save or return the raw resource",
+                "Do not return Value or store it outside its lifetime scope",
                 "Do not pass Value to 'FreeShared'; dispose the SafeHandle instead",
             ],
             diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start).Select(diagnostic => diagnostic.GetMessage()).ToArray());

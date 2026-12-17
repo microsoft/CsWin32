@@ -151,7 +151,7 @@ public partial class Generator
                 /// </summary>
                 /// <remarks>
                 /// Use this property only within the owner's using scope, or acquire a lease and use its Value instead.
-                /// Do not save or return the native value, or use it to release the resource.
+                /// Keep the native value within that scope. Do not use it to release the resource.
                 /// </remarks>
 
                 """));

@@ -170,9 +170,25 @@ SafeHandle projection.
 The lifetime analyzer reports errors for leases that are not `using` locals, copies,
 field storage, parameter passing, returns, and explicit disposal (`PInvoke015`).
 It also reports errors for `DangerousValue` or a lease's `Value` without a visible
-scope (`PInvoke016`), saving or returning a raw resource (`PInvoke017`), and releasing
-an owned resource directly (`PInvoke018`). Use these accessors directly in calls,
-or copy their contents into managed data such as a string. String interpolation
+scope (`PInvoke016`), letting a raw resource escape that scope (`PInvoke017`), and
+releasing an owned resource directly (`PInvoke018`).
+
+You can use a borrowed value in a local variable or struct inside the `using` scope:
+
+```csharp
+using (var lease = bitmapHandle.Lease())
+{
+    PICTDESC desc = new();
+    desc.bmp.hbitmap = lease.Value;
+    // Use desc here, while the bitmap is alive.
+}
+```
+
+Do not return the descriptor, capture it in a lambda, or store it outside the
+`using` scope. The same rule applies to spans over borrowed memory. The analyzer
+follows simple local copies but does not track every alias or control-flow path.
+
+You can copy the contents into managed data such as a string. String interpolation
 such as `$"Path: {path.DangerousValue}"` is allowed inside the owner's or lease's
 scope. Interpolation into `FormattableString` or `IFormattable` retains the raw
 arguments for later formatting and is not a string copy. C# ref structs remain

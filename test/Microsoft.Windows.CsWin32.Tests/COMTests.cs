@@ -167,6 +167,67 @@ public class COMTests : GeneratorTestBase
         Assert.NotNull(FindAccessor(ifaceSyntax, "CLSID", SyntaxKind.SetAccessorDeclaration));
     }
 
+    /// <summary>
+    /// Verifies that property eligibility depends on signature parameters rather than optional return metadata rows.
+    /// </summary>
+    /// <param name="allowMarshaling">Whether to project managed interfaces or unmanaged structs.</param>
+    /// <param name="preserveSig">Whether the configuration preserves all method signatures.</param>
+    [Theory, CombinatorialData]
+    public void COMPropertiesWithOptionalReturnRows(bool allowMarshaling, bool preserveSig)
+    {
+        string metadataPath = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location!)!, "ExternalMetadata", "ComProperties.winmd");
+        this.generator = this.CreateSuperGenerator(
+            [.. DefaultMetadataPaths, metadataPath],
+            DefaultTestGeneratorOptions with
+            {
+                AllowMarshaling = allowMarshaling,
+                ComInterop = new() { PreserveSigMethods = preserveSig ? ["*"] : [] },
+            });
+        Assert.True(this.generator.TryGenerate("IOptionalReturnRow", CancellationToken.None));
+        this.CollectGeneratedCode(this.generator);
+
+        BaseTypeDeclarationSyntax declaration = Assert.Single(this.FindGeneratedType("IOptionalReturnRow"));
+        InterfaceDeclarationSyntax iface = allowMarshaling
+            ? Assert.IsType<InterfaceDeclarationSyntax>(declaration)
+            : Assert.Single(Assert.IsType<StructDeclarationSyntax>(declaration).Members.OfType<InterfaceDeclarationSyntax>());
+        foreach (string suffix in new[] { "WithReturnRow", "WithoutReturnRow" })
+        {
+            Assert.Equal(!preserveSig, FindAccessor(iface, suffix, SyntaxKind.GetAccessorDeclaration) is not null);
+            Assert.Equal(!preserveSig, FindAccessor(iface, suffix, SyntaxKind.SetAccessorDeclaration) is not null);
+            Assert.Equal(!preserveSig, FindAccessor(iface, "Set" + suffix, SyntaxKind.SetAccessorDeclaration) is not null);
+            if (!allowMarshaling)
+            {
+                Assert.Equal(!preserveSig, FindAccessor(declaration, suffix, SyntaxKind.GetAccessorDeclaration) is not null);
+                Assert.Equal(!preserveSig, FindAccessor(declaration, suffix, SyntaxKind.SetAccessorDeclaration) is not null);
+                Assert.Equal(!preserveSig, FindAccessor(declaration, "Set" + suffix, SyntaxKind.SetAccessorDeclaration) is not null);
+            }
+
+            foreach (string exclusion in new[] { "NotOut", "NotHresult", "Preserved", "NotSpecialName", "Indexed", "Zero" })
+            {
+                Assert.Null(FindAccessor(iface, exclusion + suffix, SyntaxKind.GetAccessorDeclaration));
+                Assert.Contains(iface.Members.OfType<MethodDeclarationSyntax>(), m => m.Identifier.ValueText == "get_" + exclusion + suffix);
+            }
+        }
+
+        if (!preserveSig)
+        {
+            this.compilation = this.AddCode($$"""
+                static unsafe class Consumer
+                {
+                    static void Use(ComProperties.IOptionalReturnRow{{(allowMarshaling ? string.Empty : "*")}} value)
+                    {
+                        value{{(allowMarshaling ? "." : "->")}}WithReturnRow = value{{(allowMarshaling ? "." : "->")}}WithoutReturnRow;
+                        value{{(allowMarshaling ? "." : "->")}}WithoutReturnRow = value{{(allowMarshaling ? "." : "->")}}WithReturnRow;
+                        value{{(allowMarshaling ? "." : "->")}}SetWithReturnRow = 1;
+                        value{{(allowMarshaling ? "." : "->")}}SetWithoutReturnRow = 2;
+                    }
+                }
+                """);
+        }
+
+        this.AssertNoDiagnostics(logAllGeneratedCode: false);
+    }
+
     [Theory, PairwiseData]
     public void COMPropertiesAreGeneratedAsInterfaceProperties_NonConsecutiveAccessors(bool allowMarshaling)
     {

@@ -78,6 +78,12 @@
   .field public void* Value
 }
 
+.class public sequential ansi sealed beforefieldinit CrossWinMDFreeWith.ALLOCATED
+       extends [netstandard]System.ValueType
+{
+  .field public int32 Size
+}
+
 .class public abstract auto ansi sealed beforefieldinit CrossWinMDFreeWith.Apis
        extends [netstandard]System.Object
 {
@@ -98,6 +104,15 @@
   .method public hidebysig static pinvokeimpl("crosswinmdfreewith.dll" nomangle winapi)
           int32 CreateMissing([out] valuetype CrossWinMDFreeWith.HMISSING* missing) cil managed
   {
+  }
+
+  // The released value (ALLOCATED*) points to a struct from this winmd.
+  .method public hidebysig static pinvokeimpl("crosswinmdfreewith.dll" nomangle winapi)
+          int32 AllocateStruct([out] valuetype CrossWinMDFreeWith.ALLOCATED** allocated) cil managed
+  {
+    .param [1]
+    // [FreeWith("CoTaskMemFree")]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.FreeWithAttribute::.ctor(string) = (01 00 0D 43 6F 54 61 73 6B 4D 65 6D 46 72 65 65 00 00)
   }
 
   // FwpmEngineClose0 is defined in both Windows.Win32.winmd and Windows.Wdk.winmd. HANDLE is from Windows.Win32.winmd.

@@ -62,6 +62,12 @@ public partial class Generator
 
     private string GetSafeHandleValueName(TypeHandleInfo nativeType, TypeSyntax syntax)
     {
+        // A pointer is named, and disambiguated, by the type it points to.
+        if (nativeType is PointerTypeHandleInfo pointer && syntax is PointerTypeSyntax pointerSyntax)
+        {
+            return this.GetSafeHandleValueName(pointer.ElementType, pointerSyntax.ElementType) + "Pointer";
+        }
+
         string name = GetNativeValueName(syntax);
         if (nativeType is HandleTypeHandleInfo handle)
         {

@@ -135,9 +135,10 @@ A winmd added with `ProjectionMetadataWinmd` (see [3rd party metadata](3rdPartyM
 can name a cleanup function from another winmd that CsWin32 loads, such as
 `[FreeWith("CoTaskMemFree")]` from the Windows SDK metadata, which CsWin32 loads by default.
 CsWin32 generates that function and its SafeHandle from the winmd that defines it. When
-the released type comes from a different winmd than the cleanup function, the SafeHandle's
-name includes that type's namespace, such as `CoTaskMemFreeContoso_HFOOSafeHandle`. If no
-loaded winmd defines the cleanup function, the annotation is ignored and the friendly
+the released type, or the type it points to, comes from a different winmd than the cleanup
+function, the SafeHandle's name includes that type's namespace, such as
+`CoTaskMemFreeContoso_HFOOSafeHandle` or `CoTaskMemFreeContoso_ALLOCATEDPointerSafeHandle`.
+If no loaded winmd defines the cleanup function, the annotation is ignored and the friendly
 overload returns the native value.
 
 CsWin32-generated SafeHandles expose a `DangerousValue` property with the original native type.

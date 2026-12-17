@@ -81,19 +81,28 @@ public class MultiMetadataTests : GeneratorTestBase
     }
 
     /// <summary>
-    /// Verifies that SafeHandles for same-named value types from different winmds, released by the same method, get different names.
+    /// Verifies that SafeHandles for same-named value types from different winmds, or pointers to them, released by the same method, get different names.
     /// </summary>
-    [Fact]
-    public void CrossWinMD_SafeHandleNamesIncludeValueNamespace()
+    /// <param name="api">An API from one winmd whose out value is released by <c>CoTaskMemFree</c>.</param>
+    /// <param name="otherApi">An API from another winmd whose out value has the same type name.</param>
+    /// <param name="owner">The SafeHandle expected for <paramref name="api"/>.</param>
+    /// <param name="otherOwner">The SafeHandle expected for <paramref name="otherApi"/>.</param>
+    /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>
+    [Theory]
+    [InlineData("CreateFoo", "CreateOtherFoo", "CoTaskMemFreeCrossWinMDFreeWith_HFOOSafeHandle", "CoTaskMemFreeCrossWinMDFreeWithOther_HFOOSafeHandle", false)] // Handle typedefs.
+    [InlineData("CreateFoo", "CreateOtherFoo", "CoTaskMemFreeCrossWinMDFreeWith_HFOOSafeHandle", "CoTaskMemFreeCrossWinMDFreeWithOther_HFOOSafeHandle", true)]
+    [InlineData("AllocateStruct", "AllocateOtherStruct", "CoTaskMemFreeCrossWinMDFreeWith_ALLOCATEDPointerSafeHandle", "CoTaskMemFreeCrossWinMDFreeWithOther_ALLOCATEDPointerSafeHandle", false)] // Pointers to structs.
+    [InlineData("AllocateStruct", "AllocateOtherStruct", "CoTaskMemFreeCrossWinMDFreeWith_ALLOCATEDPointerSafeHandle", "CoTaskMemFreeCrossWinMDFreeWithOther_ALLOCATEDPointerSafeHandle", true)]
+    public void CrossWinMD_SafeHandleNamesIncludeValueNamespace(string api, string otherApi, string owner, string otherOwner, bool allowMarshaling)
     {
-        this.generator = this.CreateSuperGenerator([.. DefaultMetadataPaths, CrossWinMDFreeWithMetadataPath, CrossWinMDFreeWithOtherMetadataPath], DefaultTestGeneratorOptions);
-        Assert.True(this.generator.TryGenerate("CreateFoo", TestContext.Current.CancellationToken));
-        Assert.True(this.generator.TryGenerate("CreateOtherFoo", TestContext.Current.CancellationToken));
+        this.generator = this.CreateSuperGenerator([.. DefaultMetadataPaths, CrossWinMDFreeWithMetadataPath, CrossWinMDFreeWithOtherMetadataPath], DefaultTestGeneratorOptions with { AllowMarshaling = allowMarshaling });
+        Assert.True(this.generator.TryGenerate(api, TestContext.Current.CancellationToken));
+        Assert.True(this.generator.TryGenerate(otherApi, TestContext.Current.CancellationToken));
         this.CollectGeneratedCode(this.generator);
         this.AssertNoDiagnostics();
 
-        Assert.NotNull(this.compilation.GetTypeByMetadataName("Windows.Win32.CoTaskMemFreeCrossWinMDFreeWith_HFOOSafeHandle"));
-        Assert.NotNull(this.compilation.GetTypeByMetadataName("Windows.Win32.CoTaskMemFreeCrossWinMDFreeWithOther_HFOOSafeHandle"));
+        Assert.NotNull(this.compilation.GetTypeByMetadataName($"Windows.Win32.{owner}"));
+        Assert.NotNull(this.compilation.GetTypeByMetadataName($"Windows.Win32.{otherOwner}"));
     }
 
     /// <summary>

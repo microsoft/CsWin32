@@ -111,9 +111,9 @@ $extraTestArgs = @()
 if (-not $IsWindows -and -not $x86) {
     Write-Host 'Non-Windows agent: forcing single MSBuild node (-m:1) to serialize test runs.' -ForegroundColor Cyan
     $extraTestArgs += '-m:1'
-    # Also restrain xunit's intra-assembly parallelism: while it does not prevent
-    # cross-project OOM on its own, it reduces peak RSS during the heavy test runs.
-    $env:XUNIT_MAX_PARALLEL_THREADS = '1'
+    # XUNIT_MAX_PARALLEL_THREADS is not a supported xUnit setting. Use VSTest
+    # RunSettings to prevent memory-heavy test collections from overlapping.
+    $extraTestArgs += '--', 'xUnit.ParallelizeTestCollections=false'
     Write-MemorySnapshot 'Pre-test memory state'
 }
 

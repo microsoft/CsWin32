@@ -2114,15 +2114,29 @@ public partial class Generator : IGenerator, IDisposable
         foreach (ParameterHandle parameterHandle in methodDefinition.GetParameters())
         {
             Parameter parameter = this.Reader.GetParameter(parameterHandle);
-            if (this.TryGetContextualReleaseMethod(parameter.GetCustomAttributes(), out string? releaseMethod))
+            if (this.TryGetContextualReleaseMethod(parameter.GetCustomAttributes(), out string? releaseMethod)
+                && this.TryFindReleaseMethod(releaseMethod, GetReleasedValueType(signature, parameter), out QualifiedMethodDefinitionHandle releaseMethodHandle))
             {
-                MethodDefinitionHandle releaseMethodHandle = this.GetMethodByName(releaseMethod)
-                    ?? throw new GenerationFailedException("Unable to find release method named: " + releaseMethod);
-                this.RequestExternMethod(releaseMethodHandle);
+                Generator releaseMethodOwner = releaseMethodHandle.Generator;
+                releaseMethodOwner.volatileCode.GenerationTransaction(() => releaseMethodOwner.RequestExternMethod(releaseMethodHandle.MethodHandle));
             }
         }
 
         return FixTrivia(ParameterList([.. methodDefinition.GetParameters().Select(this.Reader.GetParameter).Where(p => !p.Name.IsNil).Select(p => this.CreateParameter(signature, signature.ParameterTypes[p.SequenceNumber - 1], p, typeSettings, forElement))]));
+
+        // Matches the value that friendly overloads give a SafeHandle: the return value, or what an out parameter points to.
+        static TypeHandleInfo GetReleasedValueType(MethodSignature<TypeHandleInfo> signature, Parameter parameter)
+        {
+            if (parameter.SequenceNumber == 0)
+            {
+                return signature.ReturnType;
+            }
+
+            TypeHandleInfo parameterType = signature.ParameterTypes[parameter.SequenceNumber - 1];
+            return (parameter.Attributes & ParameterAttributes.Out) == ParameterAttributes.Out && parameterType is PointerTypeHandleInfo pointer
+                ? pointer.ElementType
+                : parameterType;
+        }
     }
 
     private ParameterSyntax CreateParameter(MethodSignature<TypeHandleInfo> signature, TypeHandleInfo parameterInfo, Parameter parameter, TypeSyntaxSettings typeSettings, GeneratingElement forElement)

@@ -286,6 +286,35 @@ public partial class Generator
         return returnTypeAttributes;
     }
 
+    /// <summary>
+    /// Searches for an extern method by its exact name, without throwing when the name is ambiguous or only defined for another platform.
+    /// </summary>
+    /// <param name="possiblyQualifiedName">A simple method name or one qualified with a namespace.</param>
+    /// <param name="methodHandle">Receives the matching method.</param>
+    /// <returns><see langword="true"/> if exactly one method has this name; otherwise <see langword="false"/>.</returns>
+    internal bool TryGetMethodByExactName(string possiblyQualifiedName, out MethodDefinitionHandle methodHandle)
+    {
+        TrySplitPossiblyQualifiedName(possiblyQualifiedName, out string? methodNamespace, out string methodName);
+        int matches = 0;
+        methodHandle = default;
+        foreach (NamespaceMetadata nsMetadata in this.GetNamespacesToSearch(methodNamespace))
+        {
+            if (nsMetadata.Methods.TryGetValue(methodName, out MethodDefinitionHandle handle))
+            {
+                methodHandle = handle;
+                matches++;
+            }
+        }
+
+        if (matches != 1)
+        {
+            methodHandle = default;
+            return false;
+        }
+
+        return true;
+    }
+
     private static bool IsWideFunction(string methodName)
     {
         if (methodName.Length > 1 && methodName.EndsWith("W", StringComparison.Ordinal) && char.IsLower(methodName[methodName.Length - 2]))

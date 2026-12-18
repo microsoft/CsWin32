@@ -308,6 +308,38 @@ public class SuperGenerator : IGenerator, IDisposable
         return this.Generators.FirstOrDefault(kv => kv.Value.Reader == reader).Value ?? throw new InvalidOperationException("No generator found for the specified reader.");
     }
 
+    /// <summary>
+    /// Finds a cleanup function that one winmd names but another loaded winmd defines.
+    /// </summary>
+    /// <param name="releaseMethod">The name of the cleanup function.</param>
+    /// <param name="requester">The generator whose metadata names the cleanup function. Its own metadata is not searched.</param>
+    /// <param name="valueOwner">The generator that defines the value to be released, if known.</param>
+    /// <param name="releaseMethodHandle">Receives the cleanup function and the generator that defines it.</param>
+    /// <returns><see langword="true"/> if another loaded winmd defines the cleanup function; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Generators are searched in a stable order: the one that defines the released value, then Windows.Win32,
+    /// then the rest by name. Names must match exactly, because the generated SafeHandle calls the cleanup function by this name.
+    /// </remarks>
+    internal bool TryFindReleaseMethod(string releaseMethod, Generator requester, Generator? valueOwner, out QualifiedMethodDefinitionHandle releaseMethodHandle)
+    {
+        this.TryGetGenerator("Windows.Win32", out Generator? win32Generator);
+        IEnumerable<Generator> candidates = this.Generators.Values
+            .Where(g => g != requester)
+            .OrderBy(g => g == valueOwner ? 0 : g == win32Generator ? 1 : 2)
+            .ThenBy(g => g.InputAssemblyName, StringComparer.Ordinal);
+        foreach (Generator candidate in candidates)
+        {
+            if (candidate.TryGetMethodByExactName(releaseMethod, out MethodDefinitionHandle methodHandle))
+            {
+                releaseMethodHandle = new(candidate, methodHandle);
+                return true;
+            }
+        }
+
+        releaseMethodHandle = default;
+        return false;
+    }
+
     internal bool TryGetTypeDefinitionHandle(QualifiedTypeReferenceHandle typeRefHandle, out QualifiedTypeDefinitionHandle typeDefHandle)
     {
         if (typeRefHandle.Generator.TryGetTypeDefHandle(typeRefHandle.ReferenceHandle, out TypeDefinitionHandle localHandle))

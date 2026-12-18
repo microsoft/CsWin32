@@ -195,6 +195,125 @@
   }
 }
 
+.class public sequential ansi sealed beforefieldinit Windows.Win32.Test.InvalidValues.RESOURCE
+       extends [netstandard]System.ValueType
+{
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.NativeTypedefAttribute::.ctor() = (01 00 00 00)
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 09 46 72 65 65 54 79 70 65 64 00 00)
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+  .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  .field public void* Value
+}
+
+.class public abstract auto autochar sealed beforefieldinit Windows.Win32.Test.InvalidValues.Apis
+       extends [netstandard]System.Object
+{
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          void FreeInvalid(void* resource) cil managed { }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          void FreeTyped(valuetype Windows.Win32.Test.InvalidValues.RESOURCE resource) cil managed { }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          bool CloseHandle(valuetype Windows.Win32.Foundation.HANDLE resource) cil managed { }
+
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          void* CreatePointerBoth() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 46 72 65 65 49 6E 76 61 6C 69 64 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          int32 AcquirePointerBoth([out] void** resource) cil managed
+  {
+    .param [1]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 46 72 65 65 49 6E 76 61 6C 69 64 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          void* CreatePointerBothReordered() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.FreeWithAttribute::.ctor(string) = (01 00 0B 46 72 65 65 49 6E 76 61 6C 69 64 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          void* CreatePointerMinusOne() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 46 72 65 65 49 6E 76 61 6C 69 64 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          void* CreatePointerLegacy() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 46 72 65 65 49 6E 76 61 6C 69 64 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          int32 AcquirePointerMinusOne([out] void** resource) cil managed
+  {
+    .param [1]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 46 72 65 65 49 6E 76 61 6C 69 64 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          int32 AcquirePointerLegacy([out] void** resource) cil managed
+  {
+    .param [1]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 46 72 65 65 49 6E 76 61 6C 69 64 00 00)
+  }
+
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Test.InvalidValues.RESOURCE CreateResourceZero() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          int32 AcquireResourceZero([out] valuetype Windows.Win32.Test.InvalidValues.RESOURCE* resource) cil managed
+  {
+    .param [1]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Test.InvalidValues.RESOURCE CreateResourceLegacy() cil managed { }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          int32 AcquireResourceLegacy([out] valuetype Windows.Win32.Test.InvalidValues.RESOURCE* resource) cil managed { }
+
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Foundation.HANDLE CreateHandleZero() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 43 6C 6F 73 65 48 61 6E 64 6C 65 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          int32 AcquireHandleZero([out] valuetype Windows.Win32.Foundation.HANDLE* resource) cil managed
+  {
+    .param [1]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 43 6C 6F 73 65 48 61 6E 64 6C 65 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Foundation.HANDLE CreateHandleBoth() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 43 6C 6F 73 65 48 61 6E 64 6C 65 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+  .method public hidebysig static pinvokeimpl("fixture.dll" nomangle winapi)
+          valuetype Windows.Win32.Foundation.HANDLE CreateHandleLegacy() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.RAIIFreeAttribute::.ctor(string) = (01 00 0B 43 6C 6F 73 65 48 61 6E 64 6C 65 00 00)
+  }
+}
+
 .class public abstract auto autochar sealed beforefieldinit Windows.Win32.Test.FreeWith.Apis
        extends [netstandard]System.Object
 {

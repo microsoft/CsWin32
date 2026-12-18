@@ -102,6 +102,28 @@
   }
 
   .method public hidebysig static pinvokeimpl("crosswinmdfreewith.dll" nomangle winapi)
+          valuetype CrossWinMDFreeWith.HFOO CreateFooMinusOne() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+  }
+
+  .method public hidebysig static pinvokeimpl("crosswinmdfreewith.dll" nomangle winapi)
+          int32 AcquireFooMinusOne([out] valuetype CrossWinMDFreeWith.HFOO* foo) cil managed
+  {
+    .param [1]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+  }
+
+  .method public hidebysig static pinvokeimpl("crosswinmdfreewith.dll" nomangle winapi)
+          valuetype CrossWinMDFreeWith.HFOO CreateFooBoth() cil managed
+  {
+    .param [0]
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 FF FF FF FF FF FF FF FF 00 00)
+    .custom instance void [Windows.Win32.winmd]Windows.Win32.Foundation.Metadata.InvalidHandleValueAttribute::.ctor(int64) = (01 00 00 00 00 00 00 00 00 00 00 00)
+  }
+
+  .method public hidebysig static pinvokeimpl("crosswinmdfreewith.dll" nomangle winapi)
           int32 CreateMissing([out] valuetype CrossWinMDFreeWith.HMISSING* missing) cil managed
   {
   }

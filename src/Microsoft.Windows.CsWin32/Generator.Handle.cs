@@ -11,8 +11,9 @@ public partial class Generator
     /// <param name="releaseMethod">The cleanup function.</param>
     /// <param name="valueType">The original native value type, or null to use the cleanup parameter type.</param>
     /// <param name="allowAbstract">Whether caller-defined cleanup helpers may be returned.</param>
+    /// <param name="invalidHandleValues">The complete producer-specific invalid-value set, or null or empty to use legacy defaults.</param>
     /// <returns>The owner type, or null when automatic ownership cannot be generated.</returns>
-    internal TypeSyntax? RequestSafeHandle(string releaseMethod, TypeHandleInfo? valueType = null, bool allowAbstract = false)
+    internal TypeSyntax? RequestSafeHandle(string releaseMethod, TypeHandleInfo? valueType = null, bool allowAbstract = false, HashSet<IntPtr>? invalidHandleValues = null)
     {
         if (!this.options.UseSafeHandles)
         {
@@ -21,7 +22,14 @@ public partial class Generator
 
         try
         {
-            if (BclInteropSafeHandles.TryGetValue(releaseMethod, out TypeSyntax? knownOwner)
+            if (invalidHandleValues is { Count: 0 })
+            {
+                invalidHandleValues = null;
+            }
+
+            // Both BCL owners consider zero and minus one invalid; different producer contracts need generated owners.
+            bool compatibleWithBcl = invalidHandleValues is null || invalidHandleValues.SetEquals([IntPtr.Zero, new IntPtr(-1)]);
+            if (compatibleWithBcl && BclInteropSafeHandles.TryGetValue(releaseMethod, out TypeSyntax? knownOwner)
                 && (valueType is null || (valueType is HandleTypeHandleInfo knownHandle
                     && knownHandle.Generator.GetQualifiedTypeDefinition(knownHandle.Handle) is QualifiedTypeDefinition definition
                     && definition.Reader.GetString(definition.Definition.Namespace) == (releaseMethod == "CloseHandle" ? "Windows.Win32.Foundation" : "Windows.Win32.System.Registry")
@@ -40,7 +48,7 @@ public partial class Generator
             {
                 Generator releaseMethodOwner = releaseMethodHandle.Generator;
                 TypeSyntax? ownerType = null;
-                releaseMethodOwner.volatileCode.GenerationTransaction(() => ownerType = releaseMethodOwner.RequestSafeHandle(releaseMethod, valueType, allowAbstract));
+                releaseMethodOwner.volatileCode.GenerationTransaction(() => ownerType = releaseMethodOwner.RequestSafeHandle(releaseMethod, valueType, allowAbstract, invalidHandleValues));
                 return ownerType;
             }
 
@@ -87,12 +95,22 @@ public partial class Generator
                 return null;
             }
 
-            if (canonicalValueType && BclInteropSafeHandles.TryGetValue(releaseMethod, out TypeSyntax? bclType))
+            if (compatibleWithBcl && canonicalValueType && BclInteropSafeHandles.TryGetValue(releaseMethod, out TypeSyntax? bclType))
             {
                 return bclType;
             }
 
-            string cacheKey = releaseMethod + ":" + nativeValueType;
+            HashSet<IntPtr> defaultInvalidHandleValues = valueType is HandleTypeHandleInfo nativeHandle
+                ? nativeHandle.Generator.GetInvalidHandleValues(nativeHandle.Handle)
+                : new() { IntPtr.Zero };
+            if (defaultInvalidHandleValues.Count == 0 && releaseMethodParameterTypeHandleInfo is PointerTypeHandleInfo)
+            {
+                defaultInvalidHandleValues.Add(IntPtr.Zero);
+            }
+
+            invalidHandleValues ??= defaultInvalidHandleValues;
+            string invalidValuesKey = string.Join("_", invalidHandleValues.Select(value => value.ToInt64()).OrderBy(value => value).Select(value => value.ToString("X", CultureInfo.InvariantCulture)));
+            string cacheKey = releaseMethod + ":" + nativeValueType + ":" + invalidValuesKey;
             if (this.volatileCode.TryGetSafeHandleForReleaseMethod(cacheKey, out TypeSyntax? safeHandleType, out bool cachedCanConstruct))
             {
                 return allowAbstract || cachedCanConstruct ? safeHandleType : null;
@@ -105,9 +123,8 @@ public partial class Generator
                 return null;
             }
 
-            string safeHandleClassName = canonicalValueType
-                ? $"{releaseMethod}SafeHandle"
-                : $"{releaseMethod}{this.GetSafeHandleValueName(valueType, nativeValueType)}SafeHandle";
+            string invalidValuesSuffix = invalidHandleValues.SetEquals(defaultInvalidHandleValues) ? string.Empty : $"InvalidValues_{invalidValuesKey}";
+            string safeHandleClassName = $"{releaseMethod}{(canonicalValueType ? string.Empty : this.GetSafeHandleValueName(valueType, nativeValueType))}{invalidValuesSuffix}SafeHandle";
             IdentifierNameSyntax safeHandleTypeIdentifier = IdentifierName(safeHandleClassName);
             safeHandleType = QualifiedName(ParseName($"global::{this.Namespace}"), safeHandleTypeIdentifier);
             CustomAttributeHandleCollection? atts = this.GetReturnTypeCustomAttributes(releaseMethodDef);
@@ -126,7 +143,7 @@ public partial class Generator
             }
 
             TypeSyntax baseType = SafeHandleTypeSyntax;
-            if (!canonicalValueType && !BclInteropSafeHandles.ContainsKey(releaseMethod)
+            if ((!canonicalValueType || invalidValuesSuffix.Length > 0) && !BclInteropSafeHandles.ContainsKey(releaseMethod)
                 && !this.IsTypeAlreadyFullyDeclared($"{this.Namespace}.{releaseMethod}SafeHandle")
                 && this.RequestSafeHandle(releaseMethod, allowAbstract: true) is TypeSyntax canonicalOwner)
             {
@@ -137,16 +154,6 @@ public partial class Generator
             {
                 this.RequestExternMethod(releaseMethodHandle.MethodHandle);
             });
-
-            // Collect all the known invalid values for this handle.
-            // If no invalid values are given (e.g. BSTR), we'll just assume 0 is invalid.
-            HashSet<IntPtr> invalidHandleValues = valueType is HandleTypeHandleInfo nativeHandle
-                ? nativeHandle.Generator.GetInvalidHandleValues(nativeHandle.Handle)
-                : new() { IntPtr.Zero };
-            if (invalidHandleValues.Count == 0 && releaseMethodParameterTypeHandleInfo is PointerTypeHandleInfo)
-            {
-                invalidHandleValues.Add(IntPtr.Zero);
-            }
 
             IntPtr preferredInvalidValue = GetPreferredInvalidHandleValue(invalidHandleValues, new IntPtr(-1));
 
@@ -496,11 +503,21 @@ public partial class Generator
     private HashSet<IntPtr> GetInvalidHandleValues(EntityHandle handle)
     {
         QualifiedTypeDefinition td = this.GetQualifiedTypeDefinition(handle);
+        return td.Generator.GetInvalidHandleValues(td.Definition.GetCustomAttributes());
+    }
+
+    private HashSet<IntPtr> GetInvalidHandleValues(CustomAttributeHandleCollection? attributes)
+    {
         HashSet<IntPtr> invalidHandleValues = new();
-        foreach (CustomAttributeHandle ah in td.Definition.GetCustomAttributes())
+        if (attributes is null)
         {
-            CustomAttribute a = td.Reader.GetCustomAttribute(ah);
-            if (MetadataUtilities.IsAttribute(td.Reader, a, InteropDecorationNamespace, InvalidHandleValueAttribute))
+            return invalidHandleValues;
+        }
+
+        foreach (CustomAttributeHandle ah in attributes.Value)
+        {
+            CustomAttribute a = this.Reader.GetCustomAttribute(ah);
+            if (MetadataUtilities.IsAttribute(this.Reader, a, InteropDecorationNamespace, InvalidHandleValueAttribute))
             {
                 CustomAttributeValue<TypeSyntax> attributeData = a.DecodeValue(CustomAttributeTypeProvider.Instance);
                 long invalidValue = (long)(attributeData.FixedArguments[0].Value ?? throw new GenerationFailedException("Missing invalid value attribute."));

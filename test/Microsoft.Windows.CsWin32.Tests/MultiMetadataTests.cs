@@ -68,6 +68,58 @@ public class MultiMetadataTests : GeneratorTestBase
     }
 
     /// <summary>
+    /// Verifies that release-owner delegation preserves complete producer invalid-value sets and cache isolation.
+    /// </summary>
+    /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>
+    /// <param name="reverseOrder">Whether producers are generated in reverse order.</param>
+    /// <param name="framework">The caller's target framework.</param>
+    [Theory, CombinatorialData]
+    public void CrossWinMD_ProducerInvalidHandleValues(bool allowMarshaling, bool reverseOrder, [CombinatorialValues("net472", "net8.0")] string framework)
+    {
+        this.compilation = this.starterCompilations[framework].WithOptions(this.starterCompilations[framework].Options.WithOverflowChecks(true));
+        this.generator = this.CreateSuperGenerator([.. DefaultMetadataPaths, CrossWinMDFreeWithMetadataPath], DefaultTestGeneratorOptions with { AllowMarshaling = allowMarshaling, Public = true });
+        string[] apis = ["CreateFoo", "CreateFooMinusOne", "AcquireFooMinusOne", "CreateFooBoth"];
+        foreach (string api in reverseOrder ? apis.AsEnumerable().Reverse() : apis)
+        {
+            Assert.True(this.generator.TryGenerate(api, TestContext.Current.CancellationToken));
+        }
+
+        this.CollectGeneratedCode(this.generator);
+        this.AssertNoDiagnostics(logAllGeneratedCode: false);
+
+        string legacyOwner = Assert.Single(this.FindGeneratedMethod("CreateFoo"), method => method.ParameterList.Parameters[0].Modifiers.Any(SyntaxKind.OutKeyword))
+            .ParameterList.Parameters[0].Type!.ToString();
+        string minusOneOwner = Assert.Single(this.FindGeneratedMethod("CreateFooMinusOne_SafeHandle")).ReturnType.ToString();
+        string bothOwner = Assert.Single(this.FindGeneratedMethod("CreateFooBoth_SafeHandle")).ReturnType.ToString();
+        Assert.Equal(minusOneOwner, Assert.Single(this.FindGeneratedMethod("AcquireFooMinusOne"), method => method.ParameterList.Parameters[0].Modifiers.Any(SyntaxKind.OutKeyword))
+            .ParameterList.Parameters[0].Type!.ToString());
+        Assert.Equal("global::Windows.Win32.CoTaskMemFreeCrossWinMDFreeWith_HFOOSafeHandle", legacyOwner);
+        Assert.NotEqual(legacyOwner, minusOneOwner);
+        Assert.NotEqual(legacyOwner, bothOwner);
+        Assert.NotEqual(minusOneOwner, bothOwner);
+
+        using var stream = new MemoryStream();
+        var emitted = this.compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+        Assembly assembly = Assembly.Load(stream.ToArray());
+        AssertInvalidValues(legacyOwner, 0);
+        AssertInvalidValues(minusOneOwner, -1);
+        AssertInvalidValues(bothOwner, -1, 0);
+
+        void AssertInvalidValues(string ownerTypeName, params long[] invalidValues)
+        {
+            Type ownerType = assembly.GetType(ownerTypeName.Replace("global::", string.Empty))!;
+            using var empty = (SafeHandle)Activator.CreateInstance(ownerType)!;
+            Assert.True(empty.IsInvalid);
+            foreach (long value in new long[] { -2, -1, 0, 1 })
+            {
+                using var owner = (SafeHandle)Activator.CreateInstance(ownerType, new IntPtr(value), false)!;
+                Assert.Equal(invalidValues.Contains(value), owner.IsInvalid);
+            }
+        }
+    }
+
+    /// <summary>
     /// Verifies that a COM interface inheriting a Windows.Win32 interface with annotated members generates those members.
     /// </summary>
     /// <param name="allowMarshaling">Whether runtime marshaling is enabled.</param>

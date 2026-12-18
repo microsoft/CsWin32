@@ -120,6 +120,25 @@ internal static unsafe class ComOrWinRTObjectMarshaller
 	public static void Free(nint value) =>
 		global::System.Runtime.InteropServices.Marshalling.ComInterfaceMarshaller<object>.Free((void*)value);
 #else
+	/// <summary>Uses built-in COM for imported interfaces and adaptive projection for other outputs.</summary>
+	internal static T ConvertToManaged<T>(nint value)
+		where T : class
+	{
+		if (typeof(T).IsImport)
+		{
+			return value == 0 ? null : (T)global::System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(value);
+		}
+
+		return (T)ConvertToManaged(value);
+	}
+
+	/// <summary>Preserves built-in COM wrappers requested through imported interfaces.</summary>
+	internal static T ConvertToManaged<T>(object value)
+		where T : class
+	{
+		return typeof(T).IsImport ? (T)value : (T)ConvertToManaged(value);
+	}
+
 	/// <summary>Projects a native COM identity as a Windows Runtime object when it implements <c>IInspectable</c>.</summary>
 	internal static object ConvertToManaged(nint value)
 	{

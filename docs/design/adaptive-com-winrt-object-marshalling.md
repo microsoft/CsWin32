@@ -33,7 +33,8 @@ The extra `QueryInterface(IInspectable)` is accepted in exchange for automatic b
 For each eligible COM object output:
 
 1. Request the native interface identified by the friendly method's `T`.
-2. Query the returned identity for `IInspectable`.
+2. For built-in COM friendly overloads requesting a `[ComImport]` type, use the built-in COM wrapper.
+   Otherwise, query the returned identity for `IInspectable`.
 3. On success, project the value with `WinRT.MarshalInspectable<object>.FromAbi`.
 4. On `E_NOINTERFACE`, use the normal COM projection.
 5. Propagate every other QI failure.
@@ -90,7 +91,8 @@ Non-final pairs and the one SDK method with two pairs remain future work. Disabl
 
 The generic `T` is annotated with `DynamicallyAccessedMembers(PublicFields)` for trimming and Native AOT.
 
-IID selection chooses the native interface. The returned identity chooses the managed wrapper family.
+IID selection chooses the native interface. The returned identity chooses the managed wrapper family,
+except that a built-in COM friendly output requesting a `[ComImport]` type retains the built-in wrapper.
 
 For example, callers can request a runtime class directly without exposing its default interface:
 
@@ -167,10 +169,14 @@ Runtime coverage invokes a WinRT member after adaptation; a cast alone is not su
 
 C#/WinRT wrappers on .NET 8 and later can dynamically expose source-generated COM interfaces. An inspectable shell stream can therefore be projected as `WinRT.IInspectable`, cast to CsWin32's `IStream`, and invoked.
 
-For built-in `[ComImport]` interfaces, callers may instead need to request `out object` and explicitly
-adapt the C#/WinRT wrapper with `WinRT.CastExtensions.As<T>()`. For example, the built-in COM
-`ISoftwareBitmapNativeFactory` caller uses this adaptation when activating the factory; it can then
-request `out SoftwareBitmap` from `CreateFromWICBitmap`. Object projection is unchanged.
+For built-in `[ComImport]` interfaces, generic friendly outputs use the built-in COM wrapper rather
+than a C#/WinRT wrapper. The built-in-only conversion helpers identify these targets with
+`typeof(T).IsImport`. WinRT targets and `object` retain adaptive projection. This selection is emitted
+only when `comInterop.useComSourceGenerators` is disabled; it does not depend on detecting NativeAOT
+and adds no code to the source-generated COM path. Built-in COM interop is unsupported in NativeAOT.
+
+An explicitly requested `out object` still uses adaptive projection, so callers casting that result
+to a built-in COM interface may need `WinRT.CastExtensions.As<T>()`.
 
 Consumers that disable C#/WinRT dynamic interface casting cannot rely on this behavior.
 

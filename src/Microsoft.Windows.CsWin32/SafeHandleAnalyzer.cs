@@ -35,12 +35,12 @@ public sealed class SafeHandleAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true);
 
     /// <summary>
-    /// Reports raw resource values saved or returned instead of consumed within their scope.
+    /// Reports raw resource values that escape their lifetime scope.
     /// </summary>
     public static readonly DiagnosticDescriptor ValueMustNotEscape = new(
         "PInvoke017",
-        "Do not save or return raw resources",
-        "Use {0} directly in a call or copy its contents; do not save or return the raw resource",
+        "Keep raw resources in scope",
+        "Do not return {0} or store it outside its lifetime scope",
         "Lifetime",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -72,10 +72,12 @@ public sealed class SafeHandleAnalyzer : DiagnosticAnalyzer
         context.RegisterOperationAction(AnalyzeValue, OperationKind.PropertyReference);
     }
 
+    private static bool IsGeneratedByCsWin32(ISymbol symbol) => symbol.GetAttributes().Any(generated =>
+        generated.AttributeClass?.ToDisplayString() == "System.CodeDom.Compiler.GeneratedCodeAttribute"
+        && generated.ConstructorArguments[0].Value is string tool && tool == "Microsoft.Windows.CsWin32");
+
     private static AttributeData? GetOwnership(ISymbol symbol) => symbol.GetAttributes().FirstOrDefault(attribute =>
-        attribute.AttributeClass is { Name: "NativeOwnershipAttribute" } marker
-        && marker.GetAttributes().Any(generated => generated.AttributeClass?.ToDisplayString() == "System.CodeDom.Compiler.GeneratedCodeAttribute"
-            && generated.ConstructorArguments[0].Value is string tool && tool == "Microsoft.Windows.CsWin32"));
+        attribute.AttributeClass is { Name: "NativeOwnershipAttribute" } marker && IsGeneratedByCsWin32(marker));
 
     private static bool IsLease(ITypeSymbol? type) => type is not null
         && GetOwnership(type) is { ConstructorArguments.Length: >= 2 } attribute
@@ -178,11 +180,11 @@ public sealed class SafeHandleAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static bool HasScope(IOperation? instance, SyntaxNode usage, SemanticModel semanticModel, CancellationToken cancellationToken)
+    private static SyntaxNode? GetScope(IOperation? instance, SyntaxNode usage, SemanticModel semanticModel, CancellationToken cancellationToken)
     {
         if (instance is null)
         {
-            return false;
+            return null;
         }
 
         ISymbol? owner = Unwrap(instance) switch
@@ -193,20 +195,20 @@ public sealed class SafeHandleAnalyzer : DiagnosticAnalyzer
         };
         if (owner is null)
         {
-            return false;
+            return null;
         }
 
         foreach (SyntaxNode ancestor in usage.Ancestors())
         {
             if (ancestor is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
             {
-                return false;
+                return null;
             }
 
             if (ancestor is UsingStatementSyntax { Expression: { } expression }
                 && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(expression, cancellationToken).Symbol, owner))
             {
-                return true;
+                return ancestor;
             }
 
             if (owner is ILocalSymbol local && IsUsingLocal(local))
@@ -217,20 +219,20 @@ public sealed class SafeHandleAnalyzer : DiagnosticAnalyzer
                         && ((declaration.Parent is LocalDeclarationStatementSyntax { Parent: { } scope } && scope == ancestor)
                             || (declaration.Parent is UsingStatementSyntax statement && statement == ancestor)))
                     {
-                        return true;
+                        return ancestor;
                     }
                 }
             }
         }
 
-        return false;
+        return null;
     }
 
     private static bool IsReleaseImplementation(IOperation? instance, ISymbol containingSymbol) =>
         instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
         && containingSymbol is IMethodSymbol { Name: "ReleaseHandle", IsOverride: true, Parameters.Length: 0 };
 
-    private static bool IsImmediateStringInterpolation(IOperation use)
+    private static bool IsDeferredInterpolation(IOperation use)
     {
         if (use.Parent is not IInterpolationOperation { Parent: IInterpolatedStringOperation interpolation }
             || interpolation.Type?.SpecialType != SpecialType.System_String)
@@ -245,8 +247,58 @@ public sealed class SafeHandleAnalyzer : DiagnosticAnalyzer
         }
 
         // FormattableString and IFormattable keep the arguments for later formatting, not a string copy.
-        return result.Parent is not IConversionOperation conversion
-            || conversion.Type?.ToDisplayString() is not ("System.FormattableString" or "System.IFormattable");
+        return result.Parent is IConversionOperation conversion
+            && conversion.Type?.ToDisplayString() is "System.FormattableString" or "System.IFormattable";
+    }
+
+    private static bool IsSpan(ITypeSymbol? type) => type is INamedTypeSymbol { Name: "Span" or "ReadOnlySpan", Arity: 1 } span
+        && span.ContainingNamespace.ToDisplayString() == "System";
+
+    private static ILocalSymbol? GetLocalStorage(IOperation target, out ISymbol? member)
+    {
+        // A nested struct field (including a generated ref accessor for a union) lives in its receiver.
+        member = null;
+        while (target is IMemberReferenceOperation { Instance: { Type.IsValueType: true } receiver } access
+            && access.Member is IFieldSymbol { RefKind: RefKind.None } or IPropertySymbol { ReturnsByRef: true, IsIndexer: false })
+        {
+            member = access.Member;
+            target = receiver;
+        }
+
+        return (target as ILocalReferenceOperation)?.Local;
+    }
+
+    private static ILookup<ILocalSymbol, ILocalReferenceOperation> IndexReferences(IOperation operation, SyntaxNode scope)
+    {
+        while (operation.Parent is { } parent && scope.Span.Contains(parent.Syntax.Span))
+        {
+            operation = parent;
+        }
+
+        return operation.Descendants().OfType<ILocalReferenceOperation>()
+            .ToLookup<ILocalReferenceOperation, ILocalSymbol>(reference => reference.Local, SymbolEqualityComparer.Default);
+    }
+
+    private static bool IsReleaseMethod(IMethodSymbol method, string releaseMethod) =>
+        method.GetDllImportData() is { } import
+            ? (import.EntryPointName ?? method.Name) == releaseMethod
+            : method.Name == releaseMethod && IsGeneratedByCsWin32(method.ContainingType);
+
+    private static IOperation? GetBorrowedUse(IOperation use)
+    {
+        while (use.Parent is IConversionOperation or IParenthesizedOperation or ITupleOperation or IConditionalOperation or ICoalesceOperation
+            || (use.Parent is IFieldReferenceOperation field && field.Instance == use)
+            || (use.Parent is IPropertyReferenceOperation member && member.Instance == use && (!IsSpan(use.Type) || IsSpan(member.Type)))
+            || (use.Parent is IInvocationOperation invocation && invocation.Instance == use && IsSpan(invocation.Type)))
+        {
+            use = use.Parent;
+            if (use.Type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_String)
+            {
+                return null;
+            }
+        }
+
+        return use;
     }
 
     private static void AnalyzeValue(OperationAnalysisContext context)
@@ -258,57 +310,90 @@ public sealed class SafeHandleAnalyzer : DiagnosticAnalyzer
         }
 
         bool releasing = IsReleaseImplementation(property.Instance, context.ContainingSymbol);
-        if (!releasing && (property.SemanticModel is not { } semanticModel || !HasScope(property.Instance, property.Syntax, semanticModel, context.CancellationToken)))
+        SyntaxNode? scope = property.SemanticModel is { } model ? GetScope(property.Instance, property.Syntax, model, context.CancellationToken) : null;
+        if (!releasing && scope is null)
         {
             context.ReportDiagnostic(Diagnostic.Create(ValueNeedsScope, property.Syntax.GetLocation(), property.Property.Name));
         }
 
-        IOperation use = property;
-        while (true)
+        string? releaseMethod = ownership.ConstructorArguments[0].Value as string;
+        var pending = new Stack<IOperation>();
+        pending.Push(property);
+        ILookup<ILocalSymbol, ILocalReferenceOperation>? references = null;
+        HashSet<ILocalSymbol>? visited = null;
+        while (pending.Count > 0)
         {
-            if (use.Parent is IConversionOperation or IParenthesizedOperation
-                || (use.Parent is IFieldReferenceOperation field && field.Instance == use)
-                || (use.Parent is IPropertyReferenceOperation member && member.Instance == use)
-                || (use.Parent is IInvocationOperation spanInvocation && spanInvocation.Instance == use
-                    && spanInvocation.Type is INamedTypeSymbol { Name: "Span" or "ReadOnlySpan", Arity: 1 } span
-                    && span.ContainingNamespace.ToDisplayString() == "System"))
+            context.CancellationToken.ThrowIfCancellationRequested();
+            if (GetBorrowedUse(pending.Pop()) is not { } use)
             {
-                use = use.Parent;
-                if (use.Type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_String)
-                {
-                    return;
-                }
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        if (use.Parent is IArgumentOperation { Parent: IInvocationOperation call } argument)
-        {
-            if (argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(ValueMustNotEscape, use.Syntax.GetLocation(), property.Property.Name));
+                continue;
             }
 
-            string? releaseMethod = ownership.ConstructorArguments[0].Value as string;
-            if (!releasing && (call.TargetMethod.Name == releaseMethod || call.TargetMethod.GetDllImportData()?.EntryPointName == releaseMethod))
+            if (use.Parent is IArgumentOperation { Parent: IInvocationOperation call }
+                && !releasing && releaseMethod is not null && IsReleaseMethod(call.TargetMethod, releaseMethod))
             {
                 context.ReportDiagnostic(Diagnostic.Create(ValueMustNotRelease, use.Syntax.GetLocation(), property.Property.Name, releaseMethod));
             }
 
-            return;
-        }
+            ILocalSymbol? local;
+            ISymbol? storedMember = null;
+            switch (use.Parent)
+            {
+                case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
+                    local = declarator.Symbol;
+                    break;
+                case ISimpleAssignmentOperation assignment when assignment.Value == use && assignment.Target is not IDiscardOperation:
+                    local = GetLocalStorage(assignment.Target, out storedMember);
+                    if (assignment.Parent is not IExpressionStatementOperation)
+                    {
+                        pending.Push(assignment);
+                    }
 
-        if ((use.Parent is IInvocationOperation { Type.SpecialType: SpecialType.System_String } invocation && invocation.Instance == use)
-            || IsImmediateStringInterpolation(use)
-            || use.Parent is IBinaryOperation { Type.SpecialType: SpecialType.System_Boolean }
-            || use.Parent is IIsPatternOperation)
-        {
-            return;
-        }
+                    break;
+                case IIsPatternOperation { Pattern: IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol captured } }:
+                    local = captured;
+                    break;
+                case IReturnOperation or IArrayInitializerOperation or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }:
+                case IInterpolationOperation when IsDeferredInterpolation(use):
+                    local = null;
+                    break;
+                default:
+                    continue;
+            }
 
-        context.ReportDiagnostic(Diagnostic.Create(ValueMustNotEscape, use.Syntax.GetLocation(), property.Property.Name));
+            if (local is null || scope is null || local.RefKind != RefKind.None
+                || !local.Locations.Any(location => scope.Span.Contains(location.SourceSpan)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(ValueMustNotEscape, use.Syntax.GetLocation(), property.Property.Name));
+                continue;
+            }
+
+            // Follow local copies within this scope, without trying to model branches or arbitrary calls.
+            visited ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            if (!visited.Add(local))
+            {
+                continue;
+            }
+
+            references ??= IndexReferences(property, scope);
+            foreach (ILocalReferenceOperation reference in references[local])
+            {
+                if (reference.Syntax.SpanStart <= use.Syntax.SpanStart || IsWithinNameOf(reference)
+                    || (storedMember is not null && reference.Parent is IMemberReferenceOperation read
+                        && !SymbolEqualityComparer.Default.Equals(storedMember, read.Member)))
+                {
+                    continue;
+                }
+
+                if (reference.Syntax.Ancestors().TakeWhile(node => node != scope).Any(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(ValueMustNotEscape, reference.Syntax.GetLocation(), property.Property.Name));
+                }
+                else
+                {
+                    pending.Push(reference);
+                }
+            }
+        }
     }
 }

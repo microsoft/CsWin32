@@ -130,7 +130,7 @@ internal record PointerTypeHandleInfo(TypeHandleInfo ElementType) : TypeHandleIn
                 && this.TryGetElementTypeDefinition(inputs.Generator, out TypeDefinition elementTypeDef)
                 && inputs.Generator?.IsDelegate(elementTypeDef) is true)
             {
-                return new TypeSyntaxAndMarshaling(inputs.Generator.FunctionPointer(elementTypeDef));
+                return new TypeSyntaxAndMarshaling(PointerType(inputs.Generator.FunctionPointer(elementTypeDef)));
             }
             else if (inputs.AllowMarshaling)
             {

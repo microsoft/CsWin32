@@ -38,20 +38,21 @@ public partial class Generator
                 return knownOwner;
             }
 
-            MethodDefinitionHandle? releaseMethodHandle = this.GetMethodByName(releaseMethod);
-            if (!releaseMethodHandle.HasValue)
+            if (!this.TryFindReleaseMethod(releaseMethod, valueType, out QualifiedMethodDefinitionHandle releaseMethodHandle))
             {
-                if (valueType is HandleTypeHandleInfo handle
-                    && handle.Generator.GetQualifiedTypeDefinition(handle.Handle) is QualifiedTypeDefinition owner
-                    && owner.Generator != this)
-                {
-                    return owner.Generator.RequestSafeHandle(releaseMethod, valueType, allowAbstract, invalidHandleValues);
-                }
-
-                throw new GenerationFailedException("Unable to find release method named: " + releaseMethod);
+                // No loaded winmd defines the cleanup function, so the value cannot be given an owner.
+                return null;
             }
 
-            MethodDefinition releaseMethodDef = this.Reader.GetMethodDefinition(releaseMethodHandle.Value);
+            if (releaseMethodHandle.Generator != this)
+            {
+                Generator releaseMethodOwner = releaseMethodHandle.Generator;
+                TypeSyntax? ownerType = null;
+                releaseMethodOwner.volatileCode.GenerationTransaction(() => ownerType = releaseMethodOwner.RequestSafeHandle(releaseMethod, valueType, allowAbstract, invalidHandleValues));
+                return ownerType;
+            }
+
+            MethodDefinition releaseMethodDef = this.Reader.GetMethodDefinition(releaseMethodHandle.MethodHandle);
             string releaseMethodModule = this.GetNormalizedModuleName(releaseMethodDef.GetImport());
 
             MethodSignature<TypeHandleInfo> releaseMethodSignature = releaseMethodDef.DecodeSignature(this.SignatureHandleProvider, null);
@@ -151,7 +152,7 @@ public partial class Generator
 
             this.volatileCode.GenerationTransaction(delegate
             {
-                this.RequestExternMethod(releaseMethodHandle.Value);
+                this.RequestExternMethod(releaseMethodHandle.MethodHandle);
             });
 
             IntPtr preferredInvalidValue = GetPreferredInvalidHandleValue(invalidHandleValues, new IntPtr(-1));
@@ -414,6 +415,33 @@ public partial class Generator
     }
 
     private static IntPtr GetPreferredInvalidHandleValue(HashSet<IntPtr> invalidHandleValues, IntPtr preferredValue = default) => invalidHandleValues.Contains(preferredValue) ? preferredValue : invalidHandleValues.FirstOrDefault();
+
+    /// <summary>
+    /// Finds a cleanup function named by metadata, which may be defined in a different winmd than the one that names it.
+    /// </summary>
+    /// <param name="releaseMethod">The cleanup function name.</param>
+    /// <param name="valueType">The native value to be released, if known. When the cleanup function is not defined locally, the winmd that defines this value is searched first.</param>
+    /// <param name="releaseMethodHandle">Receives the cleanup function and the generator whose winmd defines it.</param>
+    /// <returns><see langword="true"/> if a loaded winmd defines the cleanup function; otherwise <see langword="false"/>.</returns>
+    private bool TryFindReleaseMethod(string releaseMethod, TypeHandleInfo? valueType, out QualifiedMethodDefinitionHandle releaseMethodHandle)
+    {
+        if (this.GetMethodByName(releaseMethod) is MethodDefinitionHandle localHandle)
+        {
+            releaseMethodHandle = new(this, localHandle);
+            return true;
+        }
+
+        Generator? valueOwner = valueType is HandleTypeHandleInfo handle && handle.Generator.TryGetTypeDefHandle(handle.Handle, out QualifiedTypeDefinitionHandle valueTypeDef)
+            ? valueTypeDef.Generator
+            : null;
+        if (this.SuperGenerator is not null && this.SuperGenerator.TryFindReleaseMethod(releaseMethod, this, valueOwner, out releaseMethodHandle))
+        {
+            return true;
+        }
+
+        releaseMethodHandle = default;
+        return false;
+    }
 
     private bool IsHandle(EntityHandle typeDefOrRefHandle, out string? releaseMethodName)
     {

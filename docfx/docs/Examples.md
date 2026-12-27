@@ -321,3 +321,194 @@ services.GetObject(className, WBEM_GENERIC_FLAG_TYPE.WBEM_FLAG_RETURN_WBEM_COMPL
 classObj.GetMethod("Start", 0, out IWbemClassObject pInParamsSignature, out IWbemClassObject ppOutSignature);
 
 ```
+
+## Using XAudio2 voices (non-COM interfaces)
+
+Based on: [How to: Initialize XAudio2](https://learn.microsoft.com/en-us/windows/win32/xaudio2/how-to--initialize-xaudio2)
+
+The XAudio2 engine (`IXAudio2`) is a COM object, but its voices (`IXAudio2MasteringVoice`, `IXAudio2SourceVoice`, `IXAudio2SubmixVoice`) are not.
+Voice interfaces don't derive from `IUnknown` and have no `AddRef` or `Release`.
+CsWin32 therefore generates each voice as an unmanaged vtable struct, even when marshaling is enabled, and the voice factory methods return a pointer to it.
+
+Keep these rules in mind when you use voices:
+
+* Keep the pointer that XAudio2 returned. Don't copy `*voice` into a local or field of the struct type: the copy has the same vtable, but its methods then pass the copy's address as the native `this` pointer.
+* Destroy each voice once, with `DestroyVoice`, not COM `Release`.
+* [`DestroyVoice`](https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/nf-xaudio2-ixaudio2voice-destroyvoice) fails while another voice is still sending audio to the voice, so destroy source and submix voices before the mastering voice they send to.
+* Destroy every voice before you release the engine. The [final `Release`](https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/nf-xaudio2-ixaudio2-release) of `IXAudio2` destroys any voices that are left, and pointers to them become invalid immediately.
+* Don't call `DestroyVoice` from an XAudio2 callback (`IXAudio2EngineCallback` or `IXAudio2VoiceCallback`). It waits for the audio processing thread to be idle.
+* Destroy voices explicitly, for example from `Dispose`, rather than from a finalizer. Finalizers run in no guaranteed order, so they can't keep source voices ahead of the mastering voice.
+
+`XAudio2Create` is an inline function in `xaudio2.h`, so it isn't in the metadata. Call `XAudio2CreateWithVersionInfo`, which it wraps.
+
+```
+XAudio2CreateWithVersionInfo
+IXAudio2
+IXAudio2MasteringVoice
+IXAudio2SourceVoice
+WAVEFORMATEX
+XAUDIO2_DEFAULT_PROCESSOR
+XAUDIO2_DEFAULT_CHANNELS
+XAUDIO2_DEFAULT_SAMPLERATE
+XAUDIO2_DEFAULT_FREQ_RATIO
+XAUDIO2_COMMIT_NOW
+```
+
+### Marshaling enabled (built-in COM Interop, not AOT-compatible)
+
+The example below wraps the engine and its voices in owner classes, so application code never handles a voice pointer and teardown always happens in the order XAudio2 requires.
+
+```cs
+using System;
+using System.Collections.Generic;
+using Windows.Win32;
+using Windows.Win32.Media.Audio;
+using Windows.Win32.Media.Audio.XAudio2;
+
+/// <summary>
+/// Owns the XAudio2 engine and every voice created from it, and tears them down in the order XAudio2 requires.
+/// </summary>
+internal sealed unsafe class AudioSession : IDisposable
+{
+    private readonly object syncObject = new();
+    private readonly List<SourceVoice> sourceVoices = new();
+    private IXAudio2? engine;
+    private IXAudio2MasteringVoice* masteringVoice;
+
+    internal AudioSession()
+    {
+        // XAudio2Create is an inline function in xaudio2.h, so call the exported function it wraps.
+        PInvoke.XAudio2CreateWithVersionInfo(out IXAudio2 engine, 0, PInvoke.XAUDIO2_DEFAULT_PROCESSOR, 0x0A000000 /* NTDDI_WIN10 */);
+        this.engine = engine;
+
+        IXAudio2MasteringVoice* voice;
+        engine.CreateMasteringVoice(&voice, PInvoke.XAUDIO2_DEFAULT_CHANNELS, PInvoke.XAUDIO2_DEFAULT_SAMPLERATE, 0, null, null, AUDIO_STREAM_CATEGORY.AudioCategory_GameEffects);
+
+        // Keep the address XAudio2 returned. Never copy *voice into a local struct:
+        // the copy has the same vtable but the wrong 'this' pointer.
+        this.masteringVoice = voice;
+    }
+
+    internal uint GetChannelMask()
+    {
+        lock (this.syncObject)
+        {
+            this.ThrowIfDisposed();
+            this.masteringVoice->GetChannelMask(out uint mask);
+            return mask;
+        }
+    }
+
+    internal SourceVoice CreateSourceVoice(in WAVEFORMATEX format)
+    {
+        lock (this.syncObject)
+        {
+            this.ThrowIfDisposed();
+            IXAudio2SourceVoice* voice;
+            fixed (WAVEFORMATEX* pFormat = &format)
+            {
+                this.engine!.CreateSourceVoice(&voice, pFormat, 0, PInvoke.XAUDIO2_DEFAULT_FREQ_RATIO, null, null, null);
+            }
+
+            SourceVoice owner = new(this, voice);
+            this.sourceVoices.Add(owner);
+            return owner;
+        }
+    }
+
+    /// <summary>
+    /// Destroys the source voices, then the mastering voice, then releases the engine.
+    /// Don't call this from an XAudio2 callback: DestroyVoice and Release are both invalid there.
+    /// </summary>
+    public void Dispose()
+    {
+        lock (this.syncObject)
+        {
+            if (this.engine is null)
+            {
+                return;
+            }
+
+            // DestroyVoice fails while another voice still sends to the voice, so the source voices go first.
+            foreach (SourceVoice voice in this.sourceVoices)
+            {
+                voice.DestroyUnderLock();
+            }
+
+            this.sourceVoices.Clear();
+
+            if (this.masteringVoice is not null)
+            {
+                this.masteringVoice->DestroyVoice();
+                this.masteringVoice = null;
+            }
+
+            // The engine is a real COM object, so releasing it is ordinary COM cleanup.
+            // Every voice is already destroyed, so no voice pointer is left to become invalid.
+            System.Runtime.InteropServices.Marshal.ReleaseComObject(this.engine);
+            this.engine = null;
+        }
+    }
+
+    internal void Remove(SourceVoice voice)
+    {
+        lock (this.syncObject)
+        {
+            if (this.sourceVoices.Remove(voice))
+            {
+                voice.DestroyUnderLock();
+            }
+        }
+    }
+
+    internal object SyncObject => this.syncObject;
+
+    private void ThrowIfDisposed()
+    {
+        if (this.engine is null)
+        {
+            throw new ObjectDisposedException(nameof(AudioSession));
+        }
+    }
+}
+
+/// <summary>
+/// Owns one XAudio2 source voice. Voices aren't COM objects (they have no AddRef or Release),
+/// so this class calls DestroyVoice exactly once instead of relying on a finalizer.
+/// </summary>
+internal sealed unsafe class SourceVoice : IDisposable
+{
+    private readonly AudioSession session;
+    private IXAudio2SourceVoice* voice;
+
+    internal SourceVoice(AudioSession session, IXAudio2SourceVoice* voice)
+    {
+        this.session = session;
+        this.voice = voice;
+    }
+
+    internal void Start()
+    {
+        lock (this.session.SyncObject)
+        {
+            if (this.voice is null)
+            {
+                throw new ObjectDisposedException(nameof(SourceVoice));
+            }
+
+            this.voice->Start(0, PInvoke.XAUDIO2_COMMIT_NOW);
+        }
+    }
+
+    public void Dispose() => this.session.Remove(this);
+
+    internal void DestroyUnderLock()
+    {
+        if (this.voice is not null)
+        {
+            this.voice->DestroyVoice();
+            this.voice = null;
+        }
+    }
+}
+```

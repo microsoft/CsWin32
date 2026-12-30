@@ -361,6 +361,8 @@ The example below wraps the engine and its voices in owner classes, so applicati
 ```cs
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 using Windows.Win32;
 using Windows.Win32.Media.Audio;
 using Windows.Win32.Media.Audio.XAudio2;
@@ -378,11 +380,20 @@ internal sealed unsafe class AudioSession : IDisposable
     internal AudioSession()
     {
         // XAudio2Create is an inline function in xaudio2.h, so call the exported function it wraps.
-        PInvoke.XAudio2CreateWithVersionInfo(out IXAudio2 engine, 0, PInvoke.XAUDIO2_DEFAULT_PROCESSOR, 0x0A000000 /* NTDDI_WIN10 */);
-        this.engine = engine;
+        PInvoke.XAudio2CreateWithVersionInfo(out IXAudio2 engine, 0, PInvoke.XAUDIO2_DEFAULT_PROCESSOR, 0x0A000000 /* NTDDI_WIN10 */).ThrowOnFailure();
 
         IXAudio2MasteringVoice* voice;
-        engine.CreateMasteringVoice(&voice, PInvoke.XAUDIO2_DEFAULT_CHANNELS, PInvoke.XAUDIO2_DEFAULT_SAMPLERATE, 0, null, null, AUDIO_STREAM_CATEGORY.AudioCategory_GameEffects);
+        try
+        {
+            engine.CreateMasteringVoice(&voice, PInvoke.XAUDIO2_DEFAULT_CHANNELS, PInvoke.XAUDIO2_DEFAULT_SAMPLERATE, 0, null, null, AUDIO_STREAM_CATEGORY.AudioCategory_GameEffects);
+        }
+        catch
+        {
+            Marshal.ReleaseComObject(engine);
+            throw;
+        }
+
+        this.engine = engine;
 
         // Keep the address XAudio2 returned. Never copy *voice into a local struct:
         // the copy has the same vtable but the wrong 'this' pointer.
@@ -407,7 +418,7 @@ internal sealed unsafe class AudioSession : IDisposable
             IXAudio2SourceVoice* voice;
             fixed (WAVEFORMATEX* pFormat = &format)
             {
-                this.engine!.CreateSourceVoice(&voice, pFormat, 0, PInvoke.XAUDIO2_DEFAULT_FREQ_RATIO, null, null, null);
+                this.engine.CreateSourceVoice(&voice, pFormat, 0, PInvoke.XAUDIO2_DEFAULT_FREQ_RATIO, null, null, null);
             }
 
             SourceVoice owner = new(this, voice);
@@ -445,7 +456,7 @@ internal sealed unsafe class AudioSession : IDisposable
 
             // The engine is a real COM object, so releasing it is ordinary COM cleanup.
             // Every voice is already destroyed, so no voice pointer is left to become invalid.
-            System.Runtime.InteropServices.Marshal.ReleaseComObject(this.engine);
+            Marshal.ReleaseComObject(this.engine);
             this.engine = null;
         }
     }
@@ -463,6 +474,7 @@ internal sealed unsafe class AudioSession : IDisposable
 
     internal object SyncObject => this.syncObject;
 
+    [MemberNotNull(nameof(engine))]
     private void ThrowIfDisposed()
     {
         if (this.engine is null)
